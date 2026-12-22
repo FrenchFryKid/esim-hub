@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>eSIM Hub · Admin</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #2563eb; --ok: #15803d; --okbg: #dcfce7; --warn: #a16207; --warnbg: #fef9c3;
+    --bad: #b91c1c; --badbg: #fee2e2; --off: #4b5563; --offbg: #e5e7eb;
+    --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 24px; padding: 0 24px; height: 56px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 16px; margin: 0; }
+  nav { display: flex; gap: 4px; flex: 1; }
+  nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 500; }
+  nav a.on { background: #eef2ff; color: var(--accent); }
+  header label { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+  header input { width: 150px; }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  h2 { font-size: 20px; margin: 0 0 4px; }
+  h3 { font-size: 15px; margin: 24px 0 8px; }
+  p.lead { color: var(--muted); margin: 0 0 20px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  button, .seg a { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; color: var(--text); text-decoration: none; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .seg { display: inline-flex; }
+  .seg a { border-radius: 0; margin-left: -1px; }
+  .seg a:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .seg a:last-child { border-radius: 0 6px 6px 0; }
+  .seg a.on { background: #eef2ff; color: var(--accent); border-color: #c7d2fe; position: relative; }
+  input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; background: #fafafa; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: #f8fafc; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .muted { color: var(--muted); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .02em; background: var(--offbg); color: var(--off); white-space: nowrap; }
+  .pill.ok { background: var(--okbg); color: var(--ok); }
+  .pill.warn { background: var(--warnbg); color: var(--warn); }
+  .pill.bad { background: var(--badbg); color: var(--bad); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .step h3 { margin: 0 0 8px; }
+  .step pre { margin: 0; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; color: #374151; }
+  .step .links { margin-top: 8px; }
+  a.link { color: var(--accent); cursor: pointer; text-decoration: none; }
+  a.link:hover { text-decoration: underline; }
+  .err { color: var(--bad); background: var(--badbg); padding: 10px 12px; border-radius: 6px; margin-bottom: 16px; white-space: pre-wrap; }
+  /* listing map */
+  .map { border-collapse: separate; border-spacing: 2px; width: auto; }
+  .map th, .map td { border: 0; padding: 0; background: none; font-size: 11px; }
+  .map th { color: var(--muted); font-weight: 500; text-align: center; min-width: 26px; }
+  .map th.lab { text-align: right; padding-right: 8px; white-space: nowrap; }
+  .map td { width: 26px; height: 24px; text-align: center; border-radius: 4px; font-weight: 700; cursor: pointer; }
+  .map td.none { background: #f3f4f6; cursor: default; }
+  .map td.dim { opacity: .25; }
+  .legend { display: grid; gap: 4px; margin-top: 10px; }
+  .legend div { display: flex; gap: 8px; align-items: center; cursor: pointer; padding: 3px 6px; border-radius: 6px; }
+  .legend div.on { background: #f1f5f9; }
+  .sw { width: 18px; height: 18px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex: none; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 16px; }
+  .scroll { overflow-x: auto; }
+  /* API docs */
+  .apigroup { margin: 24px 0 8px; font-size: 15px; }
+  details.ep { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; }
+  details.ep > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 9px 12px; cursor: pointer; }
+  details.ep > summary::-webkit-details-marker { display: none; }
+  details.ep[open] > summary { border-bottom: 1px solid var(--line); }
+  .m { font: 700 11px var(--mono); padding: 3px 0; width: 52px; text-align: center; border-radius: 4px; color: #fff; flex: none; }
+  .m.GET { background: #2563eb; } .m.POST { background: #16a34a; } .m.PUT { background: #d97706; } .m.DELETE { background: #dc2626; }
+  details.ep .path { font: 600 13px var(--mono); }
+  details.ep .sum { color: var(--muted); flex: 1; }
+  .auth { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .auth.admin { border-color: #c7d2fe; color: #4338ca; background: #eef2ff; }
+  .auth.signature { border-color: #fde68a; color: #92400e; background: #fffbeb; }
+  .epbody { padding: 12px 14px 14px; display: grid; gap: 10px; }
+  .epbody .notes { margin: 0; padding-left: 18px; color: #374151; }
+  .epbody label.f { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: 8px; font-size: 13px; }
+  .epbody label.f span { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .epbody textarea { font: 12px/1.45 var(--mono); width: 100%; min-height: 120px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+  .resp { background: #0f172a; color: #e2e8f0; border-radius: 6px; padding: 10px 12px; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 420px; overflow: auto; margin: 0; }
+  .resp .st { font-weight: 700; }
+  .curl { background: #f8fafc; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: 12px var(--mono); white-space: pre-wrap; word-break: break-all; margin: 0; }
+  .sub { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+</style>
+</head>
+<body>
+<header>
+  <h1>eSIM Hub</h1>
+  <nav>
+    <a href="#demo" data-tab="demo">Demo</a>
+    <a href="#listings" data-tab="listings">Listings</a>
+    <a href="#orders" data-tab="orders">Orders</a>
+    <a href="#report" data-tab="report">Report</a>
+    <a href="#api" data-tab="api">API</a>
+  </nav>
+  <label>Admin token <input id="token" type="password" autocomplete="off"></label>
+</header>
+<main id="view"></main>
+
+<script>
+const $view = document.getElementById('view');
+const $token = document.getElementById('token');
+// The documented dev default from .env.example; change it here if your .env differs.
+$token.value = localStorage.getItem('adminToken') || 'dev-admin-token';
+$token.addEventListener('change', () => { localStorage.setItem('adminToken', $token.value); route(); });
+
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rm = (v) => (v == null ? '—' : 'RM ' + v);
+const when = (v) => (v ? new Date(v).toLocaleString() : '—');
+const todayMyt = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: { authorization: 'Bearer ' + $token.value, ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  const json = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new Error(res.status === 401 ? 'Unauthorized: check the admin token (ADMIN_TOKEN in .env).' : `${res.status}: ${json?.message || json?.error || text}`);
+  return json;
+}
+
+function pill(status) {
+  const s = String(status);
+  const ok = ['DELIVERED', 'ISSUED', 'COMPLETED', 'APPROVED', 'SUCCEEDED', 'ACTIVE', 'VERIFIED'];
+  const warn = ['PENDING', 'PURCHASING', 'AWAITING_ISSUE', 'AWAITING_PAYMENT', 'PROCESSING', 'REQUESTED', 'DRAFT', 'PARTIALLY_FAILED'];
+  const bad = ['FAILED', 'REJECTED'];
+  const cls = ok.includes(s) ? 'ok' : warn.includes(s) ? 'warn' : bad.includes(s) ? 'bad' : '';
+  return `<span class="pill ${cls}">${esc(s)}</span>`;
+}
+
+function table(cols, rows, onRow) {
+  const head = cols.map((c) => `<th class="${c.num ? 'num' : ''}">${esc(c.label)}</th>`).join('');
+  const body = rows.length
+    ? rows.map((r, i) => `<tr ${onRow ? `class="click" data-i="${i}"` : ''}>${cols.map((c) => `<td class="${c.num ? 'num' : ''} ${c.mono ? 'mono' : ''}">${c.html ? c.html(r) : esc(c.get ? c.get(r) : r[c.key])}</td>`).join('')}</tr>`).join('')
+    : `<tr><td colspan="${cols.length}" class="muted">Nothing yet.</td></tr>`;
+  return `<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function bindRows(container, rows, onRow) {
+  container.querySelectorAll('tr.click').forEach((tr) => tr.addEventListener('click', () => onRow(rows[+tr.dataset.i])));
+}
+const showError = (e) => { $view.insertAdjacentHTML('afterbegin', `<div class="err">${esc(e.message)}</div>`); };
+
+// ── Demo ─────────────────────────────────────────────────────────────
+let lastDemo = null;
+async function viewDemo() {
+  $view.innerHTML = `
+    <h2>Demo walkthrough</h2>
+    <p class="lead">Runs these scenarios against this server, with fake provider and Shopee:
+      a website order (3 + 1 eSIMs, duplicate webhook), a partial refund before activation, a refund after 2 days of use,
+      a Shopee order pushed as UNPAID then twice as READY_TO_SHIP, a Shopee price change, then profit and the daily report.
+      Each run creates new orders.</p>
+    <div class="stats" id="stats"></div>
+    <div class="row" style="margin-bottom:16px"><button class="primary" id="run">Run demo</button><span class="muted" id="runmsg"></span></div>
+    <div id="steps"></div>`;
+  const btn = document.getElementById('run');
+  btn.onclick = async () => {
+    btn.disabled = true;
+    document.getElementById('runmsg').textContent = 'Running…';
+    try {
+      lastDemo = (await api('POST', '/api/admin/demo/run')).steps;
+      renderSteps();
+      document.getElementById('runmsg').textContent = 'Done. Open an order below to see what was stored.';
+      loadStats();
+    } catch (e) {
+      document.getElementById('runmsg').textContent = '';
+      showError(e);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  if (lastDemo) renderSteps();
+  loadStats();
+}
+async function loadStats() {
+  try {
+    const [w, s, l, orders] = await Promise.all([
+      api('GET', '/api/admin/listings?channel=WEBSITE'), api('GET', '/api/admin/listings?channel=SHOPEE'),
+      api('GET', '/api/admin/listings?channel=LAZADA'), api('GET', '/api/admin/orders'),
+    ]);
+    const el = document.getElementById('stats');
+    if (!el) return;
+    const tile = (n, label) => `<div class="stat"><b>${esc(n)}</b><span>${esc(label)}</span></div>`;
+    el.innerHTML = tile(s.length, 'Shopee listings') + tile(l.length, 'Lazada listings') + tile(w.length, 'Website listings')
+      + tile(orders.length, 'Orders') + tile(orders.reduce((a, o) => a + o.esims, 0), 'eSIMs ordered');
+  } catch (e) { showError(e); }
+}
+function renderSteps() {
+  const el = document.getElementById('steps');
+  el.innerHTML = lastDemo.map((s) => `
+    <div class="panel step">
+      <h3>${esc(s.title)}</h3>
+      ${s.lines.length ? `<pre>${esc(s.lines.join('\n'))}</pre>` : ''}
+      ${s.table ? reportTable(s.table) : ''}
+      ${s.orders ? `<div class="links">${s.orders.map((o) => `<a class="link" href="#orders/${encodeURIComponent(o)}">Open ${esc(o)} →</a>`).join(' · ')}</div>` : ''}
+    </div>`).join('');
+}
+
+// ── Listings ─────────────────────────────────────────────────────────
+const COLORS = ['#bfdbfe', '#bbf7d0', '#fde68a', '#fbcfe8', '#ddd6fe', '#fed7aa', '#a5f3fc', '#e5e7eb'];
+const dataRank = (l) => { if (/unlimited/i.test(l)) return 1e9; const m = l.match(/([\d.]+)\s*(GB|MB)/i); return m ? parseFloat(m[1]) * (/gb/i.test(m[2]) ? 1024 : 1) : 1e8; };
+let channel = 'SHOPEE';
+
+async function viewListings() {
+  const rules = { SHOPEE: 'max 50 SKUs per listing, highest price ≤ 7× lowest', LAZADA: 'max 60 SKUs per listing', WEBSITE: 'no limits' };
+  $view.innerHTML = `
+    <h2>Listing grouping</h2>
+    <p class="lead">Each grid is one country and type: rows are data, columns are days. Every cell is a product, coloured by the listing it goes into. Click a listing to see its variations and prices.</p>
+    <div class="row" style="margin-bottom:16px">
+      <div class="seg">${['SHOPEE', 'LAZADA', 'WEBSITE'].map((c) => `<a href="#listings" data-ch="${c}" class="${c === channel ? 'on' : ''}">${c[0] + c.slice(1).toLowerCase()}</a>`).join('')}</div>
+      <span class="muted">${esc(rules[channel])}</span>
+    </div>
+    <div id="groups" class="grid2"><span class="muted">Loading…</span></div>`;
+  $view.querySelectorAll('[data-ch]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); channel = a.dataset.ch; viewListings(); }));
+  let listings;
+  try { listings = await api('GET', '/api/admin/listings?channel=' + channel); } catch (e) { document.getElementById('groups').innerHTML = ''; return showError(e); }
+
+  const groups = new Map();
+  for (const l of listings) {
+    const k = l.destination + ' — ' + (l.productType === 'DAILY_PACK' ? 'Day pass' : 'Data plan');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(l);
+  }
+  // Letter listings in reading order: by their shortest trip, then their smallest data option.
+  const minOf = (l, f) => Math.min(...l.variations.map(f));
+  const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, ls]) => [name,
+    ls.sort((a, b) => minOf(a, (v) => parseInt(v.options[1], 10)) - minOf(b, (v) => parseInt(v.options[1], 10)) || minOf(a, (v) => dataRank(v.options[0])) - minOf(b, (v) => dataRank(v.options[0])))]);
+  const html = sorted.map(([name, ls], gi) => {
+    const vs = ls.flatMap((l, li) => l.variations.map((v) => ({ ...v, li })));
+    const rows = [...new Set(vs.map((v) => v.options[0]))].sort((a, b) => dataRank(a) - dataRank(b));
+    const cols = [...new Set(vs.map((v) => parseInt(v.options[1], 10)))].sort((a, b) => a - b);
+    const cell = new Map(vs.map((v) => [v.options[0] + '|' + parseInt(v.options[1], 10), v]));
+    const grid = `<table class="map"><tr><th class="lab">Days</th>${cols.map((d) => `<th>${d}</th>`).join('')}</tr>${rows.map((r) => `<tr><th class="lab">${esc(r)}</th>${cols.map((d) => {
+      const v = cell.get(r + '|' + d);
+      return v ? `<td data-li="${v.li}" style="background:${COLORS[v.li % COLORS.length]}" title="${esc(`${r}, ${d} days — RM ${v.price}${v.overridden ? ' (override)' : ''}`)}">${String.fromCharCode(65 + v.li)}</td>` : '<td class="none"></td>';
+    }).join('')}</tr>`).join('')}</table>`;
+    const legend = ls.map((l, li) => {
+      const prices = l.variations.map((v) => +v.price);
+      const lo = Math.min(...prices), hi = Math.max(...prices);
+      return `<div data-li="${li}"><span class="sw" style="background:${COLORS[li % COLORS.length]}">${String.fromCharCode(65 + li)}</span>
+        <span>${esc(l.title)} <span class="muted">· ${l.variations.length} SKUs · RM ${lo.toFixed(2)}–${hi.toFixed(2)} (${(hi / lo).toFixed(2)}×)</span></span></div>`;
+    }).join('');
+    return `<div class="panel" data-g="${gi}" ${cols.length > 16 ? 'style="grid-column:1/-1"' : ''}><h3 style="margin-top:0">${esc(name)} <span class="muted">· ${ls.length} listing${ls.length > 1 ? 's' : ''}</span></h3>
+      <div class="scroll">${grid}</div><div class="legend">${legend}</div><div class="detail"></div></div>`;
+  }).join('');
+  const el = document.getElementById('groups');
+  el.innerHTML = html;
+
+  el.querySelectorAll('.panel').forEach((panel) => {
+    const ls = sorted[+panel.dataset.g][1];
+    const select = (li) => {
+      const on = panel.dataset.sel === String(li) ? null : String(li);
+      panel.dataset.sel = on ?? '';
+      panel.querySelectorAll('.map td[data-li]').forEach((td) => td.classList.toggle('dim', on !== null && td.dataset.li !== on));
+      panel.querySelectorAll('.legend div').forEach((d) => d.classList.toggle('on', d.dataset.li === on));
+      const det = panel.querySelector('.detail');
+      if (on === null) { det.innerHTML = ''; return; }
+      const l = ls[+on];
+      det.innerHTML = `<h3>${esc(l.title)}</h3><p class="muted" style="margin:0 0 8px">Status ${pill(l.status)} ${l.externalItemId ? `· channel item id <span class="mono">${esc(l.externalItemId)}</span>` : ''}</p>` + table([
+        { label: 'Data', get: (v) => v.options[0] }, { label: 'Days', get: (v) => v.options[1] },
+        { label: 'Provider SKU', key: 'sku', mono: true },
+        { label: 'Cost (USD)', key: 'costUsd', num: true },
+        { label: 'Price (MYR)', num: true, html: (v) => esc(v.price) + (v.overridden ? ' <span class="pill warn">override</span>' : '') },
+      ], l.variations);
+    };
+    panel.querySelectorAll('[data-li]').forEach((n) => n.addEventListener('click', () => select(+n.dataset.li)));
+  });
+}
+
+// ── Orders ───────────────────────────────────────────────────────────
+async function viewOrders() {
+  $view.innerHTML = `<h2>Orders</h2><p class="lead">Latest 100 orders from every channel. Click one to see its eSIMs, refunds and profit.</p><div class="panel" id="list"><span class="muted">Loading…</span></div>`;
+  try {
+    const orders = await api('GET', '/api/admin/orders');
+    const el = document.getElementById('list');
+    el.innerHTML = table([
+      { label: 'Order', key: 'orderNo', mono: true },
+      { label: 'Channel', key: 'channel' },
+      { label: 'Status', html: (o) => pill(o.status) },
+      { label: 'Buyer', key: 'buyer' },
+      { label: 'Placed', get: (o) => when(o.placedAt) },
+      { label: 'eSIMs', key: 'esims', num: true },
+      { label: 'Refunds', key: 'refunds', num: true },
+      { label: 'Paid', get: (o) => rm(o.buyerPaid), num: true },
+      { label: 'Profit', html: (o) => esc(rm(o.profit)) + (o.provisional ? ' <span class="pill warn">est.</span>' : ''), num: true },
+    ], orders, true);
+    bindRows(el, orders, (o) => { location.hash = '#orders/' + encodeURIComponent(o.orderNo); });
+    if (!orders.length) el.insertAdjacentHTML('beforeend', '<p class="muted">No orders yet. Run the demo to create some.</p>');
+  } catch (e) { document.getElementById('list').innerHTML = ''; showError(e); }
+}
+
+async function viewOrder(orderNo) {
+  $view.innerHTML = `<p><a class="link" href="#orders">← All orders</a></p><div id="od"><span class="muted">Loading…</span></div>`;
+  try {
+    const [o, p] = await Promise.all([api('GET', '/api/admin/orders/' + encodeURIComponent(orderNo)), api('GET', `/api/admin/orders/${encodeURIComponent(orderNo)}/profit`)]);
+    const unitNo = new Map(o.units.map((u) => [u.unitId, `line ${u.lineNo} · eSIM ${u.unitIndex + 1}`]));
+    document.getElementById('od').innerHTML = `
+      <h2 class="mono" style="font-size:18px">${esc(o.orderNo)}</h2>
+      <p class="lead">${esc(o.channel)} · ${pill(o.status)} · channel status <span class="mono">${esc(o.channelStatus)}</span> · ${esc(o.buyer || '')} · ${esc(when(o.placedAt))}</p>
+      <div class="stats">
+        <div class="stat"><b>${esc(rm(p.buyerPaid))}</b><span>Buyer paid</span></div>
+        <div class="stat"><b>${esc(rm(p.netRevenue))}</b><span>Net revenue</span></div>
+        <div class="stat"><b>${esc(rm(p.esimCost))}</b><span>eSIM cost</span></div>
+        <div class="stat"><b>${esc(rm(p.providerCredits))}</b><span>Provider credits</span></div>
+        <div class="stat"><b>${esc(rm(p.profit))}</b><span>Profit${p.marginPct != null ? ` (${p.marginPct}%)` : ''}${p.provisional ? ' · estimate' : ''}</span></div>
+      </div>
+      <div class="panel"><h3 style="margin-top:0">Items</h3>${table([
+        { label: 'Line', key: 'lineNo', num: true }, { label: 'Product', key: 'title' },
+        { label: 'Qty', key: 'quantity', num: true }, { label: 'Unit price', get: (i) => rm(i.unitPrice), num: true },
+      ], o.items)}</div>
+      <div class="panel"><h3 style="margin-top:0">eSIMs <span class="muted">· one row per unit, one provider purchase each</span></h3>${table([
+        { label: 'Unit', get: (u) => `line ${u.lineNo} · #${u.unitIndex + 1}` },
+        { label: 'Status', html: (u) => pill(u.status) },
+        { label: 'ICCID', key: 'iccid', mono: true },
+        { label: 'QR (LPA)', html: (u) => (u.qrCode ? `<span class="mono">${esc(u.qrCode.slice(0, 34))}…</span>` : '—') },
+        { label: 'Provider', get: (u) => [u.providerOrderNo, u.providerOrderStatus].filter(Boolean).join(' · ') || '—' },
+        { label: 'Cost (USD)', get: (u) => u.costUsd ?? '—', num: true },
+        { label: 'Attempts', key: 'attempts', num: true },
+      ], o.units)}
+      <p class="muted" style="margin:8px 0 0">REVOKED / CANCELLED eSIMs are refunded: the buyer's order page no longer shows their QR.</p></div>
+      <div class="panel"><h3 style="margin-top:0">Refunds</h3>${o.refunds.length ? o.refunds.map((r) => `
+        <p style="margin:4px 0 8px">${pill(r.status)} <b>RM ${(r.buyerRefundSen / 100).toFixed(2)}</b> to the buyer · ${esc(r.source)} <span class="mono">${esc(r.externalRefundId)}</span> ${r.reason ? `· “${esc(r.reason)}”` : ''}</p>
+        ${table([
+          { label: 'eSIM', get: (l) => unitNo.get(l.esimUnitId) || l.esimUnitId },
+          { label: 'State at refund', get: (l) => l.unitStateAtRefund + (l.daysUsedAtRefund != null ? ` (${l.daysUsedAtRefund} days used)` : '') },
+          { label: 'Buyer refund', get: (l) => 'RM ' + (l.buyerRefundSen / 100).toFixed(2), num: true },
+          { label: 'Provider credit', get: (l) => (l.providerCreditUsdCents == null ? 'not recorded' : 'USD ' + (l.providerCreditUsdCents / 100).toFixed(2)), num: true },
+          { label: 'Note', key: 'providerCreditNote' },
+        ], r.lines)}`).join('<div style="height:12px"></div>') : '<span class="muted">No refunds.</span>'}</div>
+      <div class="panel"><h3 style="margin-top:0">Profit breakdown <span class="muted">· ledger entries, profit = sum</span></h3>${table([
+        { label: 'Type', key: 'type' },
+        { label: 'Amount (MYR)', html: (e) => esc(e.amount) + (e.estimated ? ' <span class="pill warn">est.</span>' : ''), num: true },
+        { label: 'Original', get: (e) => e.original || '' , mono: true },
+        { label: 'Source', key: 'source' },
+      ], p.entries)}</div>`;
+  } catch (e) { document.getElementById('od').innerHTML = ''; showError(e); }
+}
+
+// ── Report ───────────────────────────────────────────────────────────
+function reportTable(rows) {
+  return table([
+    { label: 'Day', key: 'day' }, { label: 'Channel', key: 'channel' },
+    { label: 'Orders', key: 'orders', num: true }, { label: 'eSIMs sold', key: 'esimsSold', num: true },
+    { label: 'Refunded', key: 'esimsRefunded', num: true }, { label: 'Refund rate', get: (r) => r.refundRatePct + '%', num: true },
+    { label: 'Buyer paid', key: 'buyerPaid', num: true }, { label: 'Net revenue', key: 'netRevenue', num: true },
+    { label: 'eSIM cost', key: 'esimCost', num: true }, { label: 'Credits', key: 'providerCredits', num: true },
+    { label: 'Profit', html: (r) => esc(r.profit) + (r.provisional ? ' <span class="pill warn">est.</span>' : ''), num: true },
+    { label: 'Margin', get: (r) => (r.marginPct == null ? '—' : r.marginPct + '%'), num: true },
+  ], rows);
+}
+async function viewReport() {
+  const t = todayMyt();
+  const from = new Date(Date.now() + 8 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10);
+  $view.innerHTML = `
+    <h2>Daily profit by channel</h2>
+    <p class="lead">Profit after channel fees, eSIM costs, refunds and provider credits, per Malaysia-time day. Amounts in MYR.</p>
+    <div class="row" style="margin-bottom:16px"><label>From <input type="date" id="from" value="${from}"></label><label>To <input type="date" id="to" value="${t}"></label><button id="go">Show</button></div>
+    <div class="panel" id="rep"></div>`;
+  const load = async () => {
+    try { document.getElementById('rep').innerHTML = reportTable(await api('GET', `/api/admin/reports/profit?from=${document.getElementById('from').value}&to=${document.getElementById('to').value}`)); }
+    catch (e) { showError(e); }
+  };
+  document.getElementById('go').onclick = load;
+  load();
+}
+
+
+// ── API docs (Swagger-style) ─────────────────────────────────────────
+// One entry per route in src/http/app.ts. tests/api-docs.test.ts fails if a route is missing here.
+const API = [
+  { group: 'System', method: 'GET', path: '/health', summary: 'Health check', auth: 'none' },
+  { group: 'System', method: 'GET', path: '/', summary: 'This admin UI', auth: 'none' },
+  { group: 'System', method: 'GET', path: '/api/routes', summary: 'Every registered route (used by this page)', auth: 'none' },
+
+  { group: 'Website', method: 'POST', path: '/api/website/orders', summary: 'Place a paid website order', auth: 'none',
+    body: { websiteOrderId: 'TRY-1', buyer: { name: 'Aisyah', email: 'aisyah@example.com' }, items: [{ sku: 'A-0021-ES-AU-T-ab2-7D/60D-10GB', quantity: 1 }], amountPaid: '35.40' },
+    notes: ['Called by our website after payment. Prices are computed on the server; amountPaid must match the total.', 'Idempotent on websiteOrderId: sending it again returns the same order (200 instead of 201).', 'One eSIM is bought per unit of quantity.'] },
+  { group: 'Website', method: 'GET', path: '/api/website/orders/:orderNo', summary: 'Order status and eSIM QR codes', auth: 'none',
+    notes: ['QR codes are shown only for ISSUED / DELIVERED eSIMs, never for refunded ones.'] },
+  { group: 'Website', method: 'POST', path: '/api/website/orders/:orderNo/refunds', summary: 'Buyer refund request', auth: 'none',
+    body: { requestId: 'RF-TRY-1', unitIds: [], reason: 'trip cancelled' },
+    notes: ['Leave out unitIds to refund every eSIM in the order.', 'Unused eSIMs are approved automatically; used ones wait for an admin.', 'Idempotent on requestId.'] },
+
+  { group: 'Webhooks', method: 'POST', path: '/webhooks/provider', summary: 'Provider events (1 issued/failed, 4 profile, 5 order status)', auth: 'signature',
+    body: { code: '0000', msg: 'success', timestamp: '2026-12-22T02:00:00Z', data: { eventType: 1, businessType: 'ESIM', idempotencyKey: '<key>', orderInfo: { orderNo: '<provider orderNo>', channelOrderNo: 'WEB-1001-1-1', iccid: '8985200000…', qrCode: 'LPA:1$…' } }, sign: '<md5>' },
+    notes: ['sign = MD5 over the flattened fields + the webhook secret (provider API §7.5).', 'A bad signature returns 401 and changes nothing. Unknown orders are still acknowledged with code 0000.'] },
+  { group: 'Webhooks', method: 'POST', path: '/webhooks/shopee', summary: 'Shopee push (code 3 = order status)', auth: 'signature',
+    body: { code: 3, shop_id: 2000001, timestamp: 1766400000, data: { ordersn: 'SN123', update_time: 1766400000 } },
+    notes: ['Authorization header = HMAC-SHA256 of "<push URL>|<raw body>" with the partner key.', 'The push only says which order changed; we then re-read the order from the Shopee API.'] },
+  { group: 'Webhooks', method: 'POST', path: '/webhooks/lazada', summary: 'Lazada push (0 = order, 10 = reverse order)', auth: 'signature',
+    body: { seller_id: '3000001', message_type: 0, data: { trade_order_id: '123', order_status: 'pending' }, timestamp: 1766400000 },
+    notes: ['Authorization header = HMAC-SHA256 of "<app key><raw body>" with the app secret.'] },
+
+  { group: 'Admin · Listings & pricing', method: 'GET', path: '/api/admin/listings', summary: 'Listings with variations and prices', auth: 'admin', query: { channel: 'SHOPEE' },
+    notes: ['channel = WEBSITE, SHOPEE or LAZADA.'] },
+  { group: 'Admin · Listings & pricing', method: 'GET', path: '/api/admin/listings/plan', summary: 'Re-run the listing planner (dry run)', auth: 'admin', query: { channel: 'SHOPEE' } },
+  { group: 'Admin · Listings & pricing', method: 'PUT', path: '/api/admin/variations/:id/price', summary: 'Set or clear a channel price', auth: 'admin',
+    body: { price: '32.90' },
+    notes: ['id = a variation id from GET /api/admin/listings.', 'price: null goes back to the default (cost × markup × FX).', 'Refused with 422 if it would break the channel\'s rules (e.g. Shopee 7×). Queued for pushing to Shopee / Lazada.'] },
+  { group: 'Admin · Listings & pricing', method: 'PUT', path: '/api/admin/pricing', summary: 'Change the markup and exchange rate', auth: 'admin',
+    body: { markup: '1.5', usdToMyr: '4.00' },
+    notes: ['Re-prices every variation without an override, and pushes marketplace prices.', 'Refused if any listing would break its rules.'] },
+  { group: 'Admin · Listings & pricing', method: 'POST', path: '/api/admin/catalogue/sync', summary: 'Pull the provider catalogue now', auth: 'admin' },
+
+  { group: 'Admin · Orders & refunds', method: 'GET', path: '/api/admin/orders', summary: 'Latest 100 orders', auth: 'admin' },
+  { group: 'Admin · Orders & refunds', method: 'GET', path: '/api/admin/orders/:orderNo', summary: 'Order with every eSIM and refund', auth: 'admin' },
+  { group: 'Admin · Orders & refunds', method: 'GET', path: '/api/admin/orders/:orderNo/profit', summary: 'Profit breakdown (ledger entries)', auth: 'admin' },
+  { group: 'Admin · Orders & refunds', method: 'POST', path: '/api/admin/refunds/:id/approve', summary: 'Approve a refund', auth: 'admin',
+    body: { lines: { '<refundLineId>': '20.00' } },
+    notes: ['id = a refund id from GET /api/admin/orders/:orderNo.', 'lines is optional: per-line amounts that replace the suggested ones. Send {} to accept the suggestion.'] },
+  { group: 'Admin · Orders & refunds', method: 'POST', path: '/api/admin/refunds/:id/reject', summary: 'Reject a refund', auth: 'admin' },
+  { group: 'Admin · Orders & refunds', method: 'PUT', path: '/api/admin/refund-lines/:id/provider-credit', summary: 'Record what the provider credited for one eSIM', auth: 'admin',
+    body: { amountUsd: '1.50', note: 'provider refunded 25%' },
+    notes: ['From 0 up to what that eSIM cost. Sending it again replaces the previous amount.'] },
+
+  { group: 'Admin · Reports & jobs', method: 'GET', path: '/api/admin/reports/profit', summary: 'Daily profit by channel', auth: 'admin', query: { from: todayMyt(), to: todayMyt() },
+    notes: ['Dates are Malaysia time, both inclusive.'] },
+  { group: 'Admin · Reports & jobs', method: 'POST', path: '/api/admin/jobs/run', summary: 'Run one background-worker cycle now', auth: 'admin',
+    notes: ['Buys pending eSIMs, delivers issued ones, runs queued jobs (price pushes, payout syncs).'] },
+  { group: 'Admin · Reports & jobs', method: 'POST', path: '/api/admin/demo/run', summary: 'Run the demo walkthrough', auth: 'admin',
+    notes: ['Only with INTEGRATION_MODE=mock. Creates new demo orders each time.'] },
+];
+const AUTH_LABEL = { none: 'no auth', admin: 'admin token', signature: 'signed by sender' };
+
+async function viewApi() {
+  $view.innerHTML = `
+    <h2>API</h2>
+    <p class="lead">Every endpoint of this server. Open one to read about it and try it: admin calls send the token from the top bar.
+      Calls that change data really change it. Webhook calls need the sender's signature, so trying them here returns 401.</p>
+    <div id="eps"><span class="muted">Loading…</span></div>`;
+  // Defaults for path parameters: the latest order, if there is one.
+  let latest = '';
+  let routes = [];
+  try { routes = await api('GET', '/api/routes'); } catch {}
+  try { latest = (await api('GET', '/api/admin/orders'))[0]?.orderNo || ''; } catch {}
+  const documented = new Set(API.map((e) => e.method + ' ' + e.path));
+  const extra = routes.filter((r) => !documented.has(r.method + ' ' + r.url))
+    .map((r) => ({ group: 'Undocumented', method: r.method, path: r.url, summary: 'No description yet', auth: r.url.startsWith('/api/admin') ? 'admin' : 'none' }));
+  const all = [...API, ...extra];
+
+  let html = '', group = '';
+  all.forEach((e, i) => {
+    if (e.group !== group) { group = e.group; html += `<h3 class="apigroup">${esc(group)}</h3>`; }
+    const params = [...e.path.matchAll(/:(\w+)/g)].map((m) => m[1]);
+    html += `<details class="ep" data-i="${i}">
+      <summary><span class="m ${e.method}">${e.method}</span><span class="path">${esc(e.path)}</span><span class="sum">${esc(e.summary)}</span><span class="auth ${e.auth}">${AUTH_LABEL[e.auth]}</span></summary>
+      <div class="epbody">
+        ${e.notes ? `<ul class="notes">${e.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+        ${params.length || e.query ? `<div class="sub">Parameters</div>` : ''}
+        ${params.map((p) => `<label class="f"><span>${esc(p)} (path)</span><input data-path="${esc(p)}" value="${esc(p === 'orderNo' ? latest : '')}" placeholder="${esc(p)}"></label>`).join('')}
+        ${Object.entries(e.query || {}).map(([k, v]) => `<label class="f"><span>${esc(k)} (query)</span><input data-query="${esc(k)}" value="${esc(v)}"></label>`).join('')}
+        ${e.body ? `<div class="sub">Request body (JSON)</div><textarea data-body>${esc(JSON.stringify(e.body, null, 2))}</textarea>` : ''}
+        <div class="row"><button class="primary" data-send>Try it</button><span class="muted" data-msg></span></div>
+        <pre class="curl" data-curl></pre>
+        <pre class="resp" data-resp hidden></pre>
+      </div></details>`;
+  });
+  const el = document.getElementById('eps');
+  el.innerHTML = html;
+
+  el.querySelectorAll('details.ep').forEach((d) => {
+    const e = all[+d.dataset.i];
+    const build = () => {
+      let url = e.path;
+      d.querySelectorAll('[data-path]').forEach((inp) => { url = url.replace(':' + inp.dataset.path, encodeURIComponent(inp.value.trim())); });
+      const q = new URLSearchParams();
+      d.querySelectorAll('[data-query]').forEach((inp) => { if (inp.value.trim()) q.set(inp.dataset.query, inp.value.trim()); });
+      if ([...q].length) url += '?' + q;
+      const ta = d.querySelector('[data-body]');
+      return { url, body: ta ? ta.value : undefined };
+    };
+    const curl = () => {
+      const { url, body } = build();
+      const parts = [`curl -X ${e.method} '${location.origin}${url}'`];
+      if (e.auth === 'admin') parts.push(`-H 'Authorization: Bearer ${$token.value}'`);
+      if (body !== undefined) parts.push(`-H 'Content-Type: application/json'`, `-d '${body.replace(/\s*\n\s*/g, ' ')}'`);
+      d.querySelector('[data-curl]').textContent = parts.join(' \\\n  ');
+    };
+    d.addEventListener('toggle', curl);
+    d.querySelectorAll('input, textarea').forEach((n) => n.addEventListener('input', curl));
+    d.querySelector('[data-send]').addEventListener('click', async () => {
+      const { url, body } = build();
+      const msg = d.querySelector('[data-msg]'), out = d.querySelector('[data-resp]');
+      if ([...d.querySelectorAll('[data-path]')].some((inp) => !inp.value.trim())) { msg.textContent = 'Fill in the path parameters first.'; return; }
+      if (body !== undefined) { try { JSON.parse(body); } catch { msg.textContent = 'The body is not valid JSON.'; return; } }
+      msg.textContent = 'Sending…';
+      const t0 = performance.now();
+      try {
+        const res = await fetch(url, {
+          method: e.method,
+          headers: { ...(e.auth === 'admin' ? { authorization: 'Bearer ' + $token.value } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+          body: body !== undefined ? body : (e.method === 'GET' ? undefined : ''),
+        });
+        const text = await res.text();
+        let shown = text;
+        try { shown = JSON.stringify(JSON.parse(text), null, 2); } catch { if (text.length > 1500) shown = text.slice(0, 1500) + '\n…'; }
+        out.hidden = false;
+        out.innerHTML = `<span class="st" style="color:${res.ok ? '#4ade80' : '#f87171'}">${res.status} ${esc(res.statusText)}</span>  <span style="color:#94a3b8">${Math.round(performance.now() - t0)} ms</span>\n\n${esc(shown)}`;
+        msg.textContent = '';
+      } catch (err) { msg.textContent = err.message; }
+    });
+  });
+}
+
+// ── Router ───────────────────────────────────────────────────────────
+function route() {
+  const [tab, arg] = (location.hash.slice(1) || 'demo').split('/');
+  document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+  if (tab === 'listings') return viewListings();
+  if (tab === 'orders') return arg ? viewOrder(decodeURIComponent(arg)) : viewOrders();
+  if (tab === 'report') return viewReport();
+  if (tab === 'api') return viewApi();
+  return viewDemo();
+}
+window.addEventListener('hashchange', route);
+route();
+</script>
+</body>
+</html>

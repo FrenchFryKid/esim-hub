@@ -1,0 +1,454 @@
+// eSIM product & order management
+//
+// Conventions
+//  - Money is stored as integers in minor units: MYR in sen (`...Sen`), USD in cents (`...UsdCents`).
+//  - Rates (markup, USD->MYR) are decimal strings, e.g. "1.5", "4.00", applied with BigInt maths.
+//  - Every write that an external party can repeat (orders, webhooks, refunds, ledger postings)
+//    is guarded by a UNIQUE constraint, so a duplicate becomes a no-op instead of a second row.
+//
+// Areas
+//  1. Catalogue       Destination, ProviderProduct                      (what the provider sells)
+//  2. Channels        Shop, Listing, ListingVariation, PricingConfig,   (what we sell, where, at what price)
+//                     PriceChange
+//  3. Orders          Order, OrderItem, EsimUnit, ProviderPurchase      (what was bought, one eSIM per unit)
+//  4. Refunds         Refund, RefundLine
+//  5. Money           LedgerEntry                                       (profit = SUM(amountSen))
+//  6. Plumbing        InboundEvent, OutboxJob                           (webhook log, async jobs)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Channel {
+  WEBSITE
+  SHOPEE
+  LAZADA
+}
+
+enum ProductType {
+  DAILY_PACK
+  DATA_PACK
+}
+
+// ───────────────────────────── 1. Catalogue ─────────────────────────────
+
+/// A place we sell eSIMs for. Multi-country products get one combined destination ("HK-MO").
+model Destination {
+  id           String            @id // "CN", "TH", "HK-MO" (sorted ISO codes joined by "-")
+  name         String // "Hong Kong & Macau"
+  countryCodes String // "HK,MO"
+  products     ProviderProduct[]
+  listings     Listing[]
+}
+
+/// One row per provider product, mirrored from `products/list`. The productCode is the provider's
+/// immutable id and is what we send to `order/create`.
+model ProviderProduct {
+  productCode        String      @id
+  destinationId      String
+  productType        ProductType
+  name               String
+  netPriceUsdCents   Int // our cost
+  usageDays          Int
+  validityDays       Int
+  dataLimited        Boolean
+  dataTotalMb        Int? // DATA_PACK
+  dailyHighSpeedMb   Int? // DAILY_PACK with a daily cap
+  unlimited          Boolean     @default(false) // DAILY_PACK sold as "Unlimited"
+  dataKey            String // grouping key of the data option: "D1024", "UNL", "T10240"
+  dataLabel          String // "1GB/Day", "Unlimited", "10GB"
+  activeType         String
+  periodType         Int?
+  cardType           String?
+  limitSpeed         String?
+  ruleDesc           String?
+  providerModifiedAt DateTime?
+  onSale             Boolean     @default(true) // false once it disappears from the provider's list
+  lastSyncedAt       DateTime
+  raw                String // provider JSON as received, for audit/debugging
+
+  destination Destination        @relation(fields: [destinationId], references: [id])
+  variations  ListingVariation[]
+
+  @@index([destinationId, productType])
+}
+
+// ───────────────────────────── 2. Channels, listings, prices ─────────────────────────────
+
+/// A storefront: our website, a Shopee shop or a Lazada seller account. Listings and orders belong to
+/// a shop rather than to a bare channel, so a second Shopee shop (e.g. SG) needs no schema change.
+model Shop {
+  id             String  @id @default(cuid())
+  channel        Channel
+  name           String
+  externalShopId String? // Shopee shop_id / Lazada seller_id; null for the website
+  region         String  @default("MY")
+  currency       String  @default("MYR")
+
+  listings   Listing[]
+  variations ListingVariation[]
+  orders     Order[]
+
+  @@unique([channel, externalShopId])
+}
+
+/// Global pricing defaults (one row, id = 1). Default price = cost USD × usdToMyr × markup.
+model PricingConfig {
+  id        Int      @id @default(1)
+  markup    String // "1.5"
+  usdToMyr  String // "4.00"
+  updatedAt DateTime @updatedAt
+}
+
+enum ListingStatus {
+  DRAFT // planned, not yet created on the channel
+  ACTIVE
+  INACTIVE
+}
+
+/// A product page on one shop. Holds up to 2 variation tiers (tier names here, option labels on the
+/// variations). `groupKey` is the planner's stable id for the rectangle of products it covers.
+model Listing {
+  id             String        @id @default(cuid())
+  shopId         String
+  destinationId  String
+  productType    ProductType
+  groupKey       String // "CN|DAILY_PACK|D1024..UNL|1..2"
+  title          String
+  tier1Name      String // "Data"
+  tier2Name      String // "Days"
+  status         ListingStatus @default(DRAFT)
+  externalItemId String? // Shopee item_id / Lazada item_id once published
+  publishedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  shop        Shop               @relation(fields: [shopId], references: [id])
+  destination Destination        @relation(fields: [destinationId], references: [id])
+  variations  ListingVariation[]
+
+  @@unique([shopId, groupKey])
+  @@unique([shopId, externalItemId])
+}
+
+/// One sellable option (SKU) of a listing = exactly one provider product.
+/// `shopId` is copied from the listing so the database itself guarantees a product is sold at most
+/// once per shop (@@unique([shopId, productCode])), which keeps order -> product mapping unambiguous.
+model ListingVariation {
+  id               String  @id @default(cuid())
+  listingId        String
+  shopId           String
+  productCode      String
+  tier1Index       Int
+  tier1Label       String // "1GB/Day"
+  tier2Index       Int
+  tier2Label       String // "5 Days"
+  sellerSku        String // our SKU on the channel (= productCode), the key we map orders back with
+  externalSkuId    String? // Shopee model_id / Lazada SkuId
+  priceOverrideSen Int? // admin price for this channel; null = default price
+  pushedPriceSen   Int? // last price successfully pushed to the channel
+  active           Boolean @default(true)
+
+  listing      Listing           @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  shop         Shop              @relation(fields: [shopId], references: [id])
+  product      ProviderProduct   @relation(fields: [productCode], references: [productCode])
+  priceChanges PriceChange[]
+  orderItems   OrderItem[]
+
+  @@unique([listingId, tier1Index, tier2Index])
+  @@unique([shopId, productCode])
+  @@unique([shopId, sellerSku])
+  @@unique([shopId, externalSkuId])
+}
+
+/// Audit trail of admin price edits.
+model PriceChange {
+  id          String   @id @default(cuid())
+  variationId String
+  oldSen      Int?
+  newSen      Int? // null = override removed (back to default)
+  changedBy   String
+  createdAt   DateTime @default(now())
+
+  variation ListingVariation @relation(fields: [variationId], references: [id], onDelete: Cascade)
+}
+
+// ───────────────────────────── 3. Orders & fulfilment ─────────────────────────────
+
+enum OrderStatus {
+  AWAITING_PAYMENT // known, but not yet paid / not ready to fulfil (e.g. Shopee UNPAID)
+  PROCESSING // eSIMs being bought/delivered
+  COMPLETED // every non-refunded unit delivered
+  PARTIALLY_FAILED // some units could not be bought
+  FAILED // no unit could be bought
+  CANCELLED // cancelled before anything was delivered
+}
+
+/// An order from any channel. (shopId, externalOrderId) is UNIQUE: the same Shopee order_sn /
+/// Lazada order_id / website order id arriving twice maps to the same row.
+model Order {
+  id              String      @id @default(cuid())
+  orderNo         String      @unique // our reference, e.g. "SHP-240601ABC"; prefix of provider channelOrderNo
+  shopId          String
+  channel         Channel
+  externalOrderId String
+  channelStatus   String // raw status on the channel (READY_TO_SHIP, pending, PAID ...)
+  status          OrderStatus
+  buyerName       String?
+  buyerEmail      String?
+  currency        String      @default("MYR")
+  itemsTotalSen   Int // what the buyer paid for the items
+  placedAt        DateTime
+  paidAt          DateTime?
+  raw             String? // last channel payload, for audit
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  shop    Shop          @relation(fields: [shopId], references: [id])
+  items   OrderItem[]
+  refunds Refund[]
+  ledger  LedgerEntry[]
+
+  @@unique([shopId, externalOrderId])
+  @@index([placedAt])
+}
+
+/// A line of an order: one variation × quantity.
+model OrderItem {
+  id             String  @id @default(cuid())
+  orderId        String
+  lineNo         Int // 1-based position in the order, used in provider channelOrderNo
+  externalLineId String // Shopee item_id:model_id, Lazada order_item_id, website line no.
+  variationId    String?
+  productCode    String
+  quantity       Int
+  unitPriceSen   Int
+
+  order     Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variation ListingVariation? @relation(fields: [variationId], references: [id])
+  units     EsimUnit[]
+
+  @@unique([orderId, externalLineId])
+}
+
+enum EsimStatus {
+  PENDING // to be bought (also: waiting for a retry)
+  PURCHASING // order/create sent, no orderNo confirmed yet
+  AWAITING_ISSUE // provider accepted, waiting for the eventType=1 webhook
+  ISSUED // ICCID + QR received, not yet delivered
+  DELIVERED // sent to the buyer
+  FAILED // could not be bought, gave up
+  CANCELLED // refunded before anything was bought: nothing to recover from the provider
+  REVOKED // refunded after it was bought: never delivered/shown again, provider refund requested
+}
+
+/// One eSIM = one unit of an order item. An item with quantity 3 has units 0, 1, 2.
+/// (orderItemId, unitIndex) is UNIQUE, so re-processing an order cannot create a 4th unit, and so a
+/// 4th eSIM can never be bought for it.
+model EsimUnit {
+  id                   String     @id @default(cuid())
+  orderItemId          String
+  unitIndex            Int
+  productCode          String
+  status               EsimStatus @default(PENDING)
+  costUsdCents         Int? // netPrice of the successful purchase
+  usdToMyr             String? // FX snapshot used to cost it in MYR
+  iccid                String?    @unique
+  qrCode               String? // LPA string
+  providerOrderNo      String?    @unique
+  latestActivationTime DateTime?
+  providerOrderStatus  String? // NOTACTIVE / ACTIVATED / INUSE / USED / EXPIRED ...
+  profileState         String? // Released / Installed / Enabled ...
+  activatedAt          DateTime?
+  attemptCount         Int        @default(0)
+  claimedAt            DateTime? // when a worker moved it to PURCHASING (stale-claim recovery)
+  nextAttemptAt        DateTime?
+  failureReason        String?
+  issuedAt             DateTime?
+  deliveredAt          DateTime?
+  revokedAt            DateTime?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+
+  orderItem   OrderItem          @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  purchases   ProviderPurchase[]
+  refundLines RefundLine[]
+
+  @@unique([orderItemId, unitIndex])
+  @@index([status, nextAttemptAt])
+}
+
+enum PurchaseStatus {
+  CREATED // key generated and saved, request not yet acknowledged
+  ACCEPTED // provider returned orderNo
+  SUCCEEDED // webhook: eSIM issued
+  FAILED // webhook or create call: definitive failure
+}
+
+/// One `order/create` attempt for a unit. The idempotencyKey is generated and COMMITTED before the
+/// HTTP call, and re-sent unchanged on every retry of that attempt, so a timeout can never buy twice.
+/// A new attempt (new key) is only made after the previous one has definitively failed.
+model ProviderPurchase {
+  id              String         @id @default(cuid())
+  esimUnitId      String
+  attemptNo       Int
+  idempotencyKey  String         @unique
+  channelOrderNo  String         @unique // "<orderNo>-<line>-<unit>-<attempt>", ≤ 100 chars
+  providerOrderNo String?        @unique
+  status          PurchaseStatus @default(CREATED)
+  errorCode       String?
+  errorMessage    String?
+  requestCount    Int            @default(0) // HTTP sends of this same key (retries after timeouts)
+  createdAt       DateTime       @default(now())
+  resolvedAt      DateTime?
+
+  unit EsimUnit @relation(fields: [esimUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([esimUnitId, attemptNo])
+}
+
+// ───────────────────────────── 4. Refunds ─────────────────────────────
+
+enum RefundStatus {
+  REQUESTED // received, waiting for a decision (website) or the channel's outcome (marketplaces)
+  APPROVED // buyer refunded; eSIMs revoked; provider credit not yet recorded for every line
+  COMPLETED // approved and the provider credit recorded for every line (can be 0)
+  REJECTED
+}
+
+/// A refund request against an order, from any channel. Covers one or more eSIMs of the order (a
+/// partial refund is simply a refund with fewer lines than the order has units).
+model Refund {
+  id               String       @id @default(cuid())
+  orderId          String
+  source           Channel
+  externalRefundId String // Shopee return_sn / Lazada reverse_order_id / our website request id
+  reason           String?
+  status           RefundStatus @default(REQUESTED)
+  buyerRefundSen   Int // total paid back to the buyer = SUM(lines.buyerRefundSen)
+  requestedAt      DateTime
+  decidedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime     @default(now())
+
+  order Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  lines RefundLine[]
+
+  @@unique([orderId, externalRefundId])
+}
+
+/// One refunded eSIM. Keeps the two sides of a refund separate:
+///  - buyerRefundSen          what the BUYER got back (MYR)
+///  - providerCreditUsdCents  what the PROVIDER credited back to us (USD), keyed in by an admin
+///                            after the manual claim; null = not recorded yet, 0 = nothing back.
+/// `activeUnitId` = esimUnitId while the refund is live and NULL once rejected: it is UNIQUE, so an
+/// eSIM cannot be refunded twice, but a rejected request does not block a later one.
+model RefundLine {
+  id                       String    @id @default(cuid())
+  refundId                 String
+  esimUnitId               String
+  activeUnitId             String?   @unique
+  buyerRefundSen           Int
+  unitStateAtRefund        String // NOT_PURCHASED / NOT_ISSUED / NOT_ACTIVATED / ACTIVATED / IN_USE / USED_UP / EXPIRED
+  daysUsedAtRefund         Int?
+  providerCreditUsdCents   Int?
+  providerCreditRecordedAt DateTime?
+  providerCreditRecordedBy String?
+  providerCreditNote       String?
+
+  refund Refund   @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  unit   EsimUnit @relation(fields: [esimUnitId], references: [id])
+
+  @@index([esimUnitId])
+}
+
+// ───────────────────────────── 5. Money ─────────────────────────────
+
+enum LedgerType {
+  CHANNEL_PAYOUT // what the channel pays us for the order (Shopee escrow, Lazada finance txns, website gateway)
+  PAYMENT_FEE // website gateway fee (marketplace fees are already inside their payout figure)
+  BUYER_REFUND // money returned to the buyer, where the payout figure does not already include it
+  ESIM_COST // provider cost of an issued eSIM
+  PROVIDER_CREDIT // what the provider credited back for a refunded eSIM
+}
+
+/// Signed MYR postings per order. Profit of an order = SUM(amountSen).
+/// `externalRef` is UNIQUE and derived from the source document (e.g. "ESIM_COST:<purchaseId>",
+/// "LAZADA_TXN:<transaction_number>"), so re-processing a webhook or re-syncing a payout never
+/// posts twice. `estimated` rows are placeholders until the channel's own figure arrives.
+model LedgerEntry {
+  id               String     @id @default(cuid())
+  orderId          String
+  type             LedgerType
+  amountSen        Int // signed, MYR
+  originalCurrency String // "MYR" or "USD"
+  originalMinor    Int // amount in original currency, minor units, signed
+  fxRate           String? // rate used when originalCurrency != MYR
+  source           String // where the number comes from, human readable
+  externalRef      String     @unique
+  estimated        Boolean    @default(false)
+  occurredAt       DateTime
+  createdAt        DateTime   @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([occurredAt])
+}
+
+// ───────────────────────────── 6. Plumbing ─────────────────────────────
+
+enum EventSource {
+  PROVIDER
+  SHOPEE
+  LAZADA
+  WEBSITE
+}
+
+/// Every inbound webhook/push, stored before processing. dedupeKey (hash of the signed content) is
+/// UNIQUE: an exact redelivery increments receivedCount and is acknowledged without reprocessing.
+/// Business handlers are idempotent on their own too; this table is for audit and fast-path dedupe.
+model InboundEvent {
+  id             String      @id @default(cuid())
+  source         EventSource
+  eventType      String
+  dedupeKey      String      @unique
+  payload        String
+  signatureValid Boolean
+  receivedCount  Int         @default(1)
+  processedAt    DateTime?
+  outcome        String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
+/// Transactional outbox: work that calls an external API (push a price to Shopee, sync a payout ...)
+/// is written in the same DB transaction as the change that caused it and run by a worker with
+/// retries. dedupeKey coalesces jobs, e.g. ten price edits on one variation = one push of the
+/// latest price.
+model OutboxJob {
+  id        String    @id @default(cuid())
+  type      String // PUSH_PRICE | SYNC_PAYOUT | PUBLISH_LISTING ...
+  dedupeKey String    @unique
+  payload   String
+  status    JobStatus @default(PENDING)
+  attempts  Int       @default(0)
+  runAfter  DateTime  @default(now())
+  lastError String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([status, runAfter])
+}

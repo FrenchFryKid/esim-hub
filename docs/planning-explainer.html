@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>eSIM listing planner explained</title>
+<meta name="claude:search" content="An interactive explainer of how 570 travel eSIM products were grouped into marketplace listings for Shopee, Lazada and a website, with the reasoning behind each design decision. A live price grid shows the grouping algorithm cutting products into listings as you change destination, type and channel limits. Also covers the data model, order idempotency, refunds and profit, like an engineering design document.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e6f2ea);--mist:light-dark(#eafaf2,#0b1f15);--line:light-dark(#cfe0d6,#22402f);--muted:light-dark(#46524c,#9fb6a8);--green:#00a862;--deep:light-dark(#007a47,#3fd18f);--card:light-dark(#fff,#0f2a1c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,4.6vw,52px);max-width:22ch}
+h2{font-size:clamp(26px,3vw,36px);margin-bottom:14px;max-width:26ch}
+h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+a{color:inherit}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere;background:var(--mist);padding:1px 5px;border-radius:4px}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--green);color:#0b0b10;padding-bottom:24px}
+.hero p{font-size:18px;margin-top:16px;max-width:60ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-top:28px;border-top:1.5px solid #0b0b10}
+.figs div{padding:12px 14px 4px 0;border-right:1px solid rgba(11,11,16,.25)}
+.figs div:last-child{border-right:0}
+.figs b{display:block;font:500 clamp(30px,3.6vw,44px)/1 "Space Grotesk",sans-serif}
+.figs span{font-size:14px}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+nav.scroll a{flex:none;text-decoration:none;font-size:14px;padding:8px 12px;border-radius:999px;border:1px solid var(--line)}
+nav.scroll a:hover{border-color:var(--deep)}
+.mist{background:var(--mist)}
+.controls{display:flex;flex-wrap:wrap;gap:14px 26px;margin:18px 0}
+.seg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.seg>span{font-size:14px;color:var(--muted);width:100%}
+.seg button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px 26px;margin-bottom:14px}
+.sliders label{display:flex;justify-content:space-between;font-size:14px;color:var(--muted)}
+.sliders label b{color:var(--ink);font-weight:600}
+input[type=range]{width:100%;height:44px;accent-color:var(--green)}
+.summary{font:500 20px "Space Grotesk",sans-serif;margin:6px 0 12px}
+.gridbox{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.grid{display:grid;width:max-content;font-variant-numeric:tabular-nums}
+.grid .h{font-size:13px;color:var(--muted);padding:4px 6px;text-align:center;white-space:nowrap}
+.grid .rl{font-size:13px;font-weight:600;padding:8px 10px 8px 0;white-space:nowrap;text-align:right;align-self:center}
+.cell{min-width:58px;padding:9px 4px;text-align:center;font-size:13px;border:0 solid var(--ink);transition:opacity .15s;position:relative}
+.cell.dim{opacity:.25}
+.cell.odd::after{content:"";position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#e0452b}
+.note{font-size:14px;color:var(--muted);margin-top:10px}
+.lists{display:grid;gap:6px;margin-top:14px}
+.li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%}
+.li i{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--ink)}
+.li small{font-size:13px;color:var(--muted);grid-column:2/4}
+.li em{font-style:normal;font-size:14px;white-space:nowrap}
+.ok{color:var(--deep);font-weight:600}.bad{color:#e0452b;font-weight:600}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:22px 40px;align-items:start}
+.steps{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:0}
+.steps li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;padding:14px 0;border-top:1px solid var(--line)}
+.steps li:last-child{border-bottom:1px solid var(--line)}
+.steps .n{font:500 26px/1 "Space Grotesk",sans-serif;color:var(--deep)}
+.steps p{margin:4px 0 0}
+.finds{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0;border-top:1.5px solid var(--ink)}
+.finds div{padding:16px 18px 16px 0;border-bottom:1px solid var(--line)}
+.finds b{display:block;font:500 18px/1.2 "Space Grotesk",sans-serif;margin-bottom:6px}
+.finds p{font-size:15px;margin:0}
+.finds .act{display:block;margin-top:8px;font-size:15px;color:var(--deep);font-weight:500}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{font-size:14px;color:var(--muted);margin-top:8px;max-width:68ch}
+.bars{display:grid;gap:10px;margin-top:10px}
+.bar{display:grid;grid-template-columns:minmax(110px,190px) minmax(0,1fr);gap:12px;align-items:center}
+.bar>span{font-size:14px}
+.track{position:relative;height:34px}
+.fill{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--green);display:flex;align-items:center;padding:0 8px;font:500 14px Inter,sans-serif;color:#0b0b10;white-space:nowrap}
+.fill.neg{background:light-dark(#cfd8d3,#35493e);color:var(--ink)}
+.fill.tot{background:var(--ink);color:var(--bg)}
+.fill.lbl-out{color:var(--ink);background:transparent;padding-left:0}
+.trade{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
+.trade div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.trade p{font-size:15px;margin:0}
+.trade .pick{display:block;font-size:14px;color:var(--deep);font-weight:600;margin-bottom:6px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--muted);font-weight:500}
+.svgwrap{overflow-x:auto}
+.svgwrap svg{min-width:640px}
+footer{font-size:14px;color:var(--muted)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){.cell{transition:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <h1>How 570 eSIM products became 34 Shopee, 11 Lazada and 10 website listings</h1>
+    <p>My plan for the take-home, and why each decision went the way it did. The planner below is the real algorithm from <code style="background:rgba(255,255,255,.35)">planner.ts</code>, running on the real catalogue.</p>
+    <div class="figs">
+      <div><b>570</b><span>provider products</span></div>
+      <div><b>34</b><span>Shopee listings (≤50 SKUs, ≤7×)</span></div>
+      <div><b>11</b><span>Lazada listings (≤60 SKUs)</span></div>
+      <div><b>10</b><span>website listings (no limits)</span></div>
+      <div><b>0</b><span>products dropped</span></div>
+    </div>
+  </div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+  <a href="#explorer">Planner</a><a href="#process">How I worked</a><a href="#catalogue">The catalogue</a><a href="#rectangles">Rectangles</a><a href="#search">The search</a><a href="#results">Results</a><a href="#tradeoffs">Trade-offs</a><a href="#model">Data model</a><a href="#orders">Orders</a><a href="#refunds">Refunds</a><a href="#profit">Profit</a><a href="#verify">To verify</a>
+</nav>
+
+<section class="band mist" id="explorer">
+  <div class="wrap">
+    <h2>Each listing is a rectangle cut from a price grid</h2>
+    <p>Rows are data options, columns are days, and every cell is one provider product at its default price (MYR). Choose a channel to see where the planner cuts. Drag the limits to see how each rule changes the grouping.</p>
+    <div class="controls">
+      <div class="seg" id="dest"><span>Destination</span></div>
+      <div class="seg" id="type"><span>Type</span></div>
+      <div class="seg" id="chan"><span>Channel rules</span></div>
+    </div>
+    <div class="sliders">
+      <div><label for="sku">Max variations per listing <b id="skuv"></b></label><input type="range" id="sku" min="10" max="125" step="1"></div>
+      <div><label for="ratio">Max price range (highest ÷ lowest) <b id="ratiov"></b></label><input type="range" id="ratio" min="2" max="21" step="0.5"></div>
+    </div>
+    <div class="summary" id="sum" aria-live="polite"></div>
+    <div class="gridbox"><div class="grid" id="grid" role="img"></div></div>
+    <p class="note" id="gnote"></p>
+    <div class="lists" id="lists"></div>
+  </div>
+</section>
+
+<section class="band" id="process">
+  <div class="wrap cols">
+    <div>
+      <h2>I spent the time where the marks are</h2>
+      <p>The brief says the listing grouping and the database structure carry most of the weight, so they got most of the effort. Orders, refunds and profit came next, built as small state machines so that correctness could be tested.</p>
+      <p>The order of work mattered more than any single decision. I looked at the data before writing code, and looked at the planner's output before building anything on top of it.</p>
+    </div>
+    <ol class="steps">
+      <li><span class="n">1</span><div><h3>Profile the data first</h3><p>Grouped the 570 products by destination and type, printed every price matrix, and checked for duplicates, gaps and odd prices. Four findings changed the design (next section).</p></div></li>
+      <li><span class="n">2</span><div><h3>Planner as a pure function</h3><p>Products in, listings out, with no database. That made it quick to run, inspect, and test against all 570 products.</p></div></li>
+      <li><span class="n">3</span><div><h3>Measure, don't guess</h3><p>Before deciding whether to drop products, I ran the planner with and without them and compared listing counts.</p></div></li>
+      <li><span class="n">4</span><div><h3>Schema around one eSIM</h3><p>One row per unit bought, and a unique constraint for every action an outside system can repeat.</p></div></li>
+      <li><span class="n">5</span><div><h3>Orders, refunds, profit</h3><p>Each as conditional state transitions plus an append-only ledger.</p></div></li>
+      <li><span class="n">6</span><div><h3>Prove it</h3><p>64 tests against a real database, a demo script that walks every scenario, and a README whose tables are generated from the data.</p></div></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band mist" id="catalogue">
+  <div class="wrap">
+    <h2>What the catalogue told me before any code</h2>
+    <p>10 groups (5 destinations × 2 types). Every group is a complete Data × Days grid with no gaps and no duplicates. Every product has 60-day validity and activates automatically.</p>
+    <div class="finds">
+      <div><b>Unlimited is spelled three ways</b><p>CN/TH/SG/VN unlimited passes have no <code>highSpeed</code> at all. Hong Kong's top tier says "100GB/Day", but its codes end in <code>-Unlimited</code>.</p><span class="act">All become one "Unlimited" option, sorted last, with a fair-usage note.</span></div>
+      <div><b>Hong Kong is twice as dense</b><p>HK & Macau day passes come in every length from 1 to 30 days: 120 products instead of 60.</p><span class="act">Kept as is. Trimming to 15 lengths saved no Shopee listings.</span></div>
+      <div><b>Two countries, one product</b><p>HK and Macau products list both country codes.</p><span class="act">One combined destination, <code>HK-MO</code>.</span></div>
+      <div><b>One dominated price</b><p>China 1GB is $1.40 for 7 days but $1.46 for 5 days, so nobody should buy the 5-day plan.</p><span class="act">Still listed; flagged by the anomaly report so an admin can override the price.</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="rectangles">
+  <div class="wrap cols">
+    <div>
+      <h2>Why a listing must be a rectangle</h2>
+      <p>A listing is a contiguous range of data options × a contiguous range of day options. Tier 1 is always Data, Tier 2 always Days.</p>
+      <ol class="steps">
+        <li><span class="n">a</span><div><h3>No holes in the variation matrix</h3><p>Shopee and Lazada build one model per combination of tier options. Any other shape leaves combinations with no product behind them.</p></div></li>
+        <li><span class="n">b</span><div><h3>Honest titles</h3><p>A rectangle describes itself: "Hong Kong & Macau eSIM Day Pass 1GB/Day–Unlimited, 4–8 Days".</p></div></li>
+        <li><span class="n">c</span><div><h3>How buyers shop</h3><p>Travellers start from trip length, so neighbouring day counts belong together.</p></div></li>
+      </ol>
+    </div>
+    <figure>
+      <svg viewBox="0 0 560 300" role="img" aria-label="A rectangular group of products fills every tier combination; an L-shaped group leaves a combination without a product.">
+        <g font-family="Inter,sans-serif" font-size="13" fill="currentColor">
+          <text x="20" y="24" font-weight="600">Rectangle</text>
+          <text x="300" y="24" font-weight="600">L-shape</text>
+        </g>
+        <g id="gl" stroke="currentColor" stroke-opacity=".35" fill="none">
+          <rect x="20" y="40" width="220" height="165"/>
+          <line x1="75" y1="40" x2="75" y2="205"/><line x1="130" y1="40" x2="130" y2="205"/><line x1="185" y1="40" x2="185" y2="205"/>
+          <line x1="20" y1="95" x2="240" y2="95"/><line x1="20" y1="150" x2="240" y2="150"/>
+        </g>
+        <rect x="75" y="40" width="165" height="110" fill="#00a862" fill-opacity=".35" stroke="currentColor" stroke-width="2.5"/>
+        <g transform="translate(280 0)" stroke="currentColor" stroke-opacity=".35" fill="none">
+          <rect x="20" y="40" width="220" height="165"/>
+          <line x1="75" y1="40" x2="75" y2="205"/><line x1="130" y1="40" x2="130" y2="205"/><line x1="185" y1="40" x2="185" y2="205"/>
+          <line x1="20" y1="95" x2="240" y2="95"/><line x1="20" y1="150" x2="240" y2="150"/>
+        </g>
+        <path d="M355 40 H520 V150 H410 V95 H355 Z" transform="translate(0 0)" fill="#00a862" fill-opacity=".35" stroke="currentColor" stroke-width="2.5"/>
+        <rect x="355" y="95" width="55" height="55" fill="none" stroke="#e0452b" stroke-width="2.5" stroke-dasharray="5 4"/>
+        <g font-family="Inter,sans-serif" font-size="13" fill="currentColor">
+          <text x="157" y="100" text-anchor="middle">6 products</text>
+          <text x="157" y="117" text-anchor="middle">2 data × 3 days</text>
+          <text x="382" y="127" text-anchor="middle" fill="#e0452b" font-weight="600">empty</text>
+          <text x="20" y="232">Every Data × Days pair</text>
+          <text x="20" y="250">has a product.</text>
+          <text x="300" y="232">Tiers say 2 data × 3 days,</text>
+          <text x="300" y="250">but one pair has no product.</text>
+          <text x="130" y="285" text-anchor="middle" fill-opacity=".7">days →</text>
+          <text x="410" y="285" text-anchor="middle" fill-opacity=".7">days →</text>
+        </g>
+      </svg>
+      <figcaption>Only rectangles turn into a valid 2-tier listing with no missing combinations.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band mist" id="search">
+  <div class="wrap cols">
+    <div>
+      <h2>The planner tries every cut and keeps the best</h2>
+      <p>For each group it considers every way to split the grid with straight cuts (a guillotine partition), using dynamic programming over every sub-rectangle. The biggest grid (4 data × 30 days) has about 5,000 sub-rectangles; all ten groups solve in milliseconds.</p>
+      <p>A single product is always a valid rectangle, so a solution always exists, however strict the limits. Try the sliders above at their tightest.</p>
+    </div>
+    <div>
+      <h3>Among valid partitions, in this order of priority</h3>
+      <ol class="steps">
+        <li><span class="n">1</span><div><h3>Stay inside the rules</h3><p>Every listing within the channel's SKU limit and price range.</p></div></li>
+        <li><span class="n">2</span><div><h3>Fewest listings</h3><p>Each marketplace listing has its own reviews, ranking and upkeep. Fewer, fuller listings sell better.</p></div></li>
+        <li><span class="n">3</span><div><h3>Cut by days before data</h3><p>When counts tie, keep all data options together, so a buyer compares 1GB vs Unlimited for their trip length on one page.</p></div></li>
+        <li><span class="n">4</span><div><h3>No tiny leftovers</h3><p>A small penalty per listing of 1/size, so 30 + 30 beats 55 + 5.</p></div></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="results">
+  <div class="wrap">
+    <h2>The 7× rule is what shapes Shopee</h2>
+    <div class="cols">
+      <div>
+        <p>Price grows almost linearly with days. In China, a 1GB pass for 1 day is RM 6.60 and Unlimited for 30 days is RM 526.56: 80× apart. So a 1-day and a 10-day pass can never share a Shopee listing. Each 60-SKU day-pass grid becomes five listings by trip length, each with all four data options.</p>
+        <p>Lazada has no price rule, so each group fits one listing; 60 SKUs is exactly its limit. Only Hong Kong's 120 day passes need two (1–15 and 16–30 days). The website has no limits, so a buyer finds everything for one destination and type on one page.</p>
+      </div>
+      <div class="bars" id="chanbars"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band mist" id="tradeoffs">
+  <div class="wrap">
+    <h2>Trade-offs I made on purpose</h2>
+    <div class="cols" style="margin-bottom:26px">
+      <div>
+        <h3>Would dropping products help?</h3>
+        <p>The brief allows dropping products. I measured what it would save on Shopee before deciding.</p>
+        <div class="bars" id="dropbars"></div>
+      </div>
+      <div>
+        <h3>So nothing was dropped</h3>
+        <p>Dropping all 1-day passes saves 4 listings. But 1-day passes are a real product for Malaysian buyers: Singapore day trips from Johor, and transits. Four extra listings are cheap next to losing that market.</p>
+        <p>Trimming Hong Kong to the same 15 lengths as the others saves nothing, so its full choice stays.</p>
+      </div>
+    </div>
+    <div class="trade">
+      <div><span class="pick">Vs. the brief's China example</span><p>The example gives Unlimited its own listing. The planner tries that shape too. Keeping all four data options per trip length needs no more listings, and keeps the upsell ("RM x more for unlimited") on one page.</p></div>
+      <div><span class="pick">HK "100GB/Day" = Unlimited</span><p>The product code says <code>-Unlimited</code>. Selling it in the same slot as other destinations' unlimited plans lets buyers compare like for like. The fair-usage cap goes in the description.</p></div>
+      <div><span class="pick">Admin prices vs. 7×</span><p>Planning uses default prices. An override that would push a Shopee listing past 7× is refused with HTTP 422, naming the listing and the ratio, instead of failing later at Shopee.</p></div>
+      <div><span class="pick">Never reshuffle a live listing</span><p>A marketplace item id carries reviews and sales history. Draft listings are rebuilt freely; published ones are left alone, and conflicts are reported for an admin to decide.</p></div>
+      <div><span class="pick">SQLite now, Postgres later</span><p>Zero setup for a reviewer. The schema uses nothing SQLite-specific (integer money, enums, unique constraints), so moving to Postgres is a one-line provider change.</p></div>
+      <div><span class="pick">No queue service</span><p>Unit statuses act as the purchase queue, and a transactional outbox handles price pushes. One less moving part, and each job commits together with the change that caused it.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="model">
+  <div class="wrap">
+    <h2>The data model centres on one eSIM</h2>
+    <p>The provider sells one eSIM per call, refunds are per eSIM, and delivery and visibility are per eSIM. So the core row is <code>EsimUnit</code>: one per unit of quantity, holding its own status, ICCID, QR code and cost.</p>
+    <figure class="svgwrap">
+      <svg viewBox="0 0 900 330" role="img" aria-label="Shop, listing, variation and provider product on the selling side; order, order item, eSIM unit and provider purchase on the buying side; refund lines and ledger entries attach to units and orders.">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+        <g font-family="Inter,sans-serif" font-size="13" fill="currentColor" text-anchor="middle">
+          <g fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="20" y="30" width="150" height="50" rx="8"/><rect x="250" y="30" width="150" height="50" rx="8"/><rect x="480" y="30" width="170" height="50" rx="8"/><rect x="730" y="30" width="150" height="50" rx="8"/>
+            <rect x="20" y="170" width="150" height="50" rx="8"/><rect x="250" y="170" width="150" height="50" rx="8"/><rect x="730" y="170" width="150" height="50" rx="8"/>
+            <rect x="250" y="270" width="150" height="46" rx="8"/><rect x="20" y="270" width="150" height="46" rx="8"/>
+          </g>
+          <rect x="480" y="170" width="170" height="50" rx="8" fill="#00a862" fill-opacity=".3" stroke="currentColor" stroke-width="2.5"/>
+          <text x="95" y="60">Shop</text><text x="325" y="60">Listing</text><text x="565" y="60">ListingVariation</text><text x="805" y="60">ProviderProduct</text>
+          <text x="95" y="200">Order</text><text x="325" y="200">OrderItem</text><text x="565" y="200" font-weight="600">EsimUnit</text><text x="805" y="200">ProviderPurchase</text>
+          <text x="325" y="298">RefundLine</text><text x="95" y="298">LedgerEntry</text>
+          <g stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)">
+            <line x1="170" y1="55" x2="248" y2="55"/><line x1="400" y1="55" x2="478" y2="55"/><line x1="728" y1="55" x2="652" y2="55"/>
+            <line x1="170" y1="195" x2="248" y2="195"/><line x1="400" y1="195" x2="478" y2="195"/><line x1="650" y1="195" x2="728" y2="195"/>
+            <line x1="565" y1="82" x2="565" y2="168"/><line x1="95" y1="222" x2="95" y2="268"/><path d="M400 293 H565 V222" fill="none"/>
+          </g>
+          <g font-size="12" fill-opacity=".75">
+            <text x="209" y="47">sells</text><text x="439" y="47">tiers</text><text x="690" y="47">exactly 1</text>
+            <text x="209" y="187">lines</text><text x="439" y="187">1 per unit</text><text x="689" y="187">attempts</text>
+            <text x="612" y="130">ordered as</text><text x="130" y="250">profit = Σ</text><text x="480" y="285">≤ 1 live refund</text>
+          </g>
+        </g>
+      </svg>
+      <figcaption>Top row: what we sell where. Bottom row: what was bought. A quantity-3 item has units 0, 1 and 2, so re-processing the order can never create a fourth.</figcaption>
+    </figure>
+    <h3 style="margin-top:28px">Every repeatable action has a unique constraint</h3>
+    <table class="stack">
+      <thead><tr><th>Constraint</th><th>Stops</th></tr></thead>
+      <tbody>
+        <tr><td><code>Order (shopId, externalOrderId)</code></td><td>The same order arriving by push, poll and retry becoming two orders</td></tr>
+        <tr><td><code>EsimUnit (orderItemId, unitIndex)</code></td><td>A 4th unit, and so a 4th eSIM, for quantity 3</td></tr>
+        <tr><td><code>ProviderPurchase (idempotencyKey)</code></td><td>Two purchase attempts sharing a key</td></tr>
+        <tr><td><code>RefundLine (activeUnitId)</code></td><td>Refunding the same eSIM twice. Set to null on rejection, so the eSIM can be refunded later</td></tr>
+        <tr><td><code>LedgerEntry (externalRef)</code></td><td>Counting a cost, payout or credit twice when a webhook or sync repeats</td></tr>
+        <tr><td><code>ListingVariation (shopId, productCode)</code></td><td>A product sold twice in one shop, which would make order mapping ambiguous</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="band mist" id="orders">
+  <div class="wrap">
+    <h2>Orders: nothing is bought or delivered twice</h2>
+    <p>Marketplace pushes only say which order changed. I always re-read the order from the API and ingest that, so a duplicate, stale or out-of-order push does no harm. Polling backs up lost pushes, and every channel feeds one function. Only a paid order creates units.</p>
+    <figure class="svgwrap">
+      <svg viewBox="0 0 900 270" role="img" aria-label="eSIM unit state machine: pending, purchasing, awaiting issue, issued, delivered; timeouts return to pending with the same key; failures retry with a new key or fail; refunds move units to cancelled or revoked.">
+        <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+        <g font-family="Inter,sans-serif" font-size="12" fill="currentColor" text-anchor="middle">
+          <g fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="10" y="70" width="120" height="40" rx="20"/><rect x="190" y="70" width="130" height="40" rx="20"/><rect x="380" y="70" width="150" height="40" rx="20"/><rect x="590" y="70" width="110" height="40" rx="20"/>
+            <rect x="420" y="190" width="110" height="40" rx="20" stroke="#e0452b"/>
+            <rect x="10" y="190" width="120" height="40" rx="20" stroke-dasharray="4 3"/><rect x="190" y="190" width="130" height="40" rx="20" stroke-dasharray="4 3"/>
+          </g>
+          <rect x="760" y="70" width="130" height="40" rx="20" fill="#00a862" fill-opacity=".3" stroke="currentColor" stroke-width="2"/>
+          <g font-size="13" font-weight="600">
+            <text x="70" y="95">PENDING</text><text x="255" y="95">PURCHASING</text><text x="455" y="95">AWAITING_ISSUE</text><text x="645" y="95">ISSUED</text><text x="825" y="95">DELIVERED</text>
+            <text x="475" y="215" fill="#e0452b">FAILED</text><text x="70" y="215">CANCELLED</text><text x="255" y="215">REVOKED</text>
+          </g>
+          <g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#ar2)">
+            <line x1="130" y1="90" x2="188" y2="90"/><line x1="320" y1="90" x2="378" y2="90"/><line x1="530" y1="90" x2="588" y2="90"/><line x1="700" y1="90" x2="758" y2="90"/>
+            <path d="M255 70 C255 22 70 22 70 68"/>
+            <path d="M475 110 V188"/>
+            <path d="M420 200 C300 160 160 140 100 112"/>
+          </g>
+          <text x="159" y="83">claim</text><text x="349" y="83">orderNo</text><text x="559" y="78">webhook</text><text x="559" y="65">ok</text><text x="729" y="83">send</text>
+          <text x="162" y="20">timeout or 5xx: retry with the SAME key</text>
+          <text x="545" y="150" text-anchor="start">failure webhook</text>
+          <text x="262" y="150">retryable: new attempt, new key</text>
+          <text x="70" y="250">refund before purchase</text><text x="255" y="250">refund after purchase</text>
+        </g>
+      </svg>
+      <figcaption>Every move is a conditional update on the current state, so whichever duplicate arrives second changes nothing. Dashed: refund outcomes, which are never delivered or shown.</figcaption>
+    </figure>
+    <table class="stack" style="margin-top:22px">
+      <thead><tr><th>Threat</th><th>Defence</th></tr></thead>
+      <tbody>
+        <tr><td>Two workers pick the same unit</td><td>Claim with <code>UPDATE … WHERE status='PENDING'</code>; only one wins</td></tr>
+        <tr><td>Timeout or crash during <code>order/create</code></td><td>The idempotency key is committed before the call and re-sent unchanged. The provider returns the same order</td></tr>
+        <tr><td>Provider says no</td><td>Only a definite rejection closes an attempt; only then is a new key made (3 attempts for retryable codes)</td></tr>
+        <tr><td>Webhook arrives twice</td><td>An exact copy is acknowledged from the event log. A changed copy finds the purchase already resolved</td></tr>
+        <tr><td>eSIM sent twice</td><td>Delivery claims <code>ISSUED → DELIVERED</code> before sending; revoked units are never <code>ISSUED</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="band" id="refunds">
+  <div class="wrap cols">
+    <div>
+      <h2>Refunds are per eSIM, with two amounts kept apart</h2>
+      <p>A refund has one line per eSIM, so the three required cases are the same mechanism with different inputs. Each line stores what the buyer got back (MYR) and what the provider credited us (USD) separately. The provider credit is keyed in by an admin after the manual claim, and 0 is a valid answer.</p>
+      <p>On marketplaces that say "1 of 3", I refund the eSIM that costs us least: never bought, then not issued, then not activated, then in use.</p>
+    </div>
+    <ol class="steps">
+      <li><span class="n">1</span><div><h3>Before activation</h3><p>Full refund, approved automatically on the website because an unused eSIM is low risk. If it was never bought, nothing is bought afterwards and the provider credit is 0. If it was still being issued, the late eSIM is kept for the provider claim but never delivered.</p></div></li>
+      <li><span class="n">2</span><div><h3>After a few days of use</h3><p>The website suggests a pro-rata amount for the unused days and waits for an admin, who can approve a different amount. The provider's partial credit is recorded later.</p></div></li>
+      <li><span class="n">3</span><div><h3>Partial</h3><p>Refund 1 of 3: one line. The other two stay delivered and visible, and the same eSIM can't be refunded twice.</p></div></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band mist" id="profit">
+  <div class="wrap cols">
+    <div>
+      <h2>Profit is a sum of postings, each with its source</h2>
+      <p>Every order has signed MYR postings: Shopee's escrow amount, Lazada's finance transactions, or the amount our payment gateway captured, minus eSIM costs, plus provider credits.</p>
+      <p>The eSIM cost is converted at the FX rate in force when it was issued, and the provider credit uses the same rate. A full credit then cancels the cost exactly, and FX drift doesn't show up as fake profit. Marketplace payouts are estimated until the real figure arrives, and the order is marked provisional until then.</p>
+    </div>
+    <div>
+      <h3>The demo's website order</h3>
+      <p class="note" style="margin-top:0">3 × Thailand 10GB + 1 × HK day pass; one eSIM refunded unused, one after 2 days of use.</p>
+      <div class="bars" id="waterfall"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="verify">
+  <div class="wrap cols">
+    <div>
+      <h2>What I could not verify</h2>
+      <p>There were no live credentials, so the Shopee and Lazada details (endpoint names, field names, push signature formats) follow the public docs as I know them. They were not checked against a live shop. Each sits in one mapping function, so a correction stays local.</p>
+    </div>
+    <div>
+      <p style="margin-top:6px">The provider doesn't say how to sign arrays. I chose bracketed indexes (<code>data.data[0].iccid</code>): every field gets signed, the path can't collide with an object key, and it matches common JSON flatteners. Order-created events contain no arrays, so the guess only affects the status events. Confirm it against the provider's first real event.</p>
+    </div>
+  </div>
+</section>
+
+<footer class="band mist"><div class="wrap">Generated from the take-home project's README and code. The planner on this page is a JavaScript port of <code>src/listings/planner.ts</code>, with the same cost weights and cut order, and its listing counts match the TypeScript planner's.</div></footer>
+
+<script>
+{
+const G = [{"dest":"HK-MO","name":"Hong Kong & Macau","type":"DAILY_PACK","data":["1GB/Day","2GB/Day","3GB/Day","Unlimited"],"days":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30],"cents":[[112,164,206,248,294,336,374,428,482,518,568,620,672,724,776,828,880,932,982,1034,1086,1138,1190,1242,1294,1344,1396,1448,1500,1552],[146,224,310,414,496,594,664,758,854,948,1044,1138,1232,1268,1358,1448,1538,1630,1720,1810,1900,1992,2082,2172,2262,2354,2444,2534,2624,2716],[164,294,414,534,668,776,906,1034,1164,1294,1422,1552,1680,1810,1914,2042,2168,2250,2374,2500,2624,2750,2874,3000,3124,3250,3374,3500,3624,3750],[268,482,672,932,1078,1294,1496,1710,1924,2094,2304,2514,2724,2932,3142,3324,3532,3740,3948,4156,4362,4570,4778,4966,5172,5380,5586,5792,6000,6206]]},{"dest":"CN","name":"China","type":"DATA_PACK","data":["1GB","3GB","5GB","10GB","20GB","30GB","50GB"],"days":[3,5,7,10,15,30],"cents":[[122,146,140,196,220,244],[304,316,330,342,354,366],[464,476,488,500,512,524],[732,744,792,840,890,938],[1340,1462,1584,1646,1706,1768],[1890,2012,2132,2254,2376,2498],[2986,3108,3352,3474,3656,3840]]},{"dest":"VN","name":"Vietnam","type":"DAILY_PACK","data":["1GB/Day","2GB/Day","3GB/Day","Unlimited"],"days":[1,2,3,4,5,6,7,8,9,10,12,15,20,25,30],"cents":[[120,194,270,328,386,462,540,596,670,746,894,1080,1390,1736,2084],[176,278,416,556,664,796,928,1040,1170,1288,1530,1914,2552,3158,3790],[240,404,568,708,884,1062,1194,1364,1534,1706,2046,2558,3410,4264,5116],[442,834,1024,1264,1548,1744,1990,2274,2558,2842,3258,4074,5382,6694,8034]]},{"dest":"TH","name":"Thailand","type":"DATA_PACK","data":["1GB","3GB","5GB","10GB","20GB","30GB","50GB"],"days":[3,5,7,10,15,30],"cents":[[148,156,164,168,172,180],[192,212,246,262,278,312],[328,344,376,384,410,450],[516,548,590,638,680,738],[982,1024,1064,1146,1228,1310],[1474,1556,1638,1720,1802,1884],[2212,2374,2498,2686,2784,2948]]},{"dest":"SG","name":"Singapore","type":"DAILY_PACK","data":["1GB/Day","2GB/Day","3GB/Day","Unlimited"],"days":[1,2,3,4,5,6,7,8,9,10,12,15,20,25,30],"cents":[[78,140,196,256,294,354,390,458,516,574,688,836,1114,1392,1670],[148,246,308,410,512,614,716,786,884,982,1180,1412,1884,2354,2826],[156,294,418,556,676,836,974,1082,1216,1352,1622,2026,2702,3378,3930],[270,458,664,818,1024,1228,1434,1638,1842,2048,2456,3072,4094,5118,6142]]},{"dest":"TH","name":"Thailand","type":"DAILY_PACK","data":["1GB/Day","2GB/Day","3GB/Day","Unlimited"],"days":[1,2,3,4,5,6,7,8,9,10,12,15,20,25,30],"cents":[[78,140,196,256,294,354,390,458,516,574,688,836,1114,1392,1670],[148,246,308,410,512,614,716,786,884,982,1180,1412,1884,2354,2826],[156,294,418,556,676,836,974,1082,1216,1352,1622,2026,2702,3378,3930],[270,458,664,818,1024,1228,1434,1638,1842,2048,2456,3072,4094,5118,6142]]},{"dest":"SG","name":"Singapore","type":"DATA_PACK","data":["1GB","3GB","5GB","10GB","20GB","30GB","50GB"],"days":[3,5,7,10,15,30],"cents":[[148,156,164,168,172,180],[192,212,246,262,278,312],[328,344,376,384,410,450],[516,548,590,638,680,738],[982,1024,1064,1146,1228,1310],[1474,1556,1638,1720,1802,1884],[2212,2374,2498,2686,2784,2948]]},{"dest":"CN","name":"China","type":"DAILY_PACK","data":["1GB/Day","2GB/Day","3GB/Day","Unlimited"],"days":[1,2,3,4,5,6,7,8,9,10,12,15,20,25,30],"cents":[[110,164,248,288,352,412,454,516,576,662,784,970,1280,1568,1898],[146,268,370,494,618,722,804,928,1052,1156,1402,1692,2290,2868,3362],[202,352,494,662,804,950,1114,1280,1424,1548,1898,2312,3116,3898,4600],[342,634,914,1218,1524,1828,2048,2340,2632,2926,3510,4388,5850,7556,8776]]},{"dest":"VN","name":"Vietnam","type":"DATA_PACK","data":["1GB","3GB","5GB","10GB","20GB","30GB","50GB"],"days":[3,5,7,10,15,30],"cents":[[126,138,152,164,176,190],[296,328,354,392,416,442],[480,506,530,556,594,632],[732,796,872,922,986,1048],[1452,1554,1642,1730,1832,1920],[2034,2148,2274,2400,2526,2628],[3032,3258,3474,3688,3890,4106]]},{"dest":"HK-MO","name":"Hong Kong & Macau","type":"DATA_PACK","data":["1GB","3GB","5GB","10GB","20GB","30GB","50GB"],"days":[3,5,7,10,15,30],"cents":[[86,94,104,112,120,130],[164,206,232,258,284,328],[284,310,344,370,396,448],[500,518,552,586,620,690],[992,1034,1120,1164,1206,1276],[1336,1396,1482,1568,1656,1742],[2198,2258,2370,2456,2586,2758]]}];
+const RULES = { SHOPEE: { sku: 50, ratio: 7 }, LAZADA: { sku: 60, ratio: null }, WEBSITE: { sku: null, ratio: null } };
+const SKU_NONE = 125, RATIO_NONE = 21;
+const DESTS = [['CN','China'],['HK-MO','HK & Macau'],['SG','Singapore'],['TH','Thailand'],['VN','Vietnam']];
+const TYPES = [['DAILY_PACK','Day pass'],['DATA_PACK','Data plan']];
+const CHANS = [['SHOPEE','Shopee'],['LAZADA','Lazada'],['WEBSITE','Website'],['CUSTOM','Custom']];
+const HUES = [152, 210, 28, 285, 345, 55, 185, 245, 100, 0];
+const st = { dest: 'CN', type: 'DAILY_PACK', chan: 'SHOPEE', sku: 50, ratio: 7, focus: null };
+const $ = (id) => document.getElementById(id);
+const myr = (sen) => (sen / 100).toFixed(2);
+
+// Port of planner.ts planGroup (same objectives, constants and cut order)
+function plan(g, maxSku, maxRatio) {
+  const D = g.data.length, T = g.days.length;
+  const price = g.cents.map((r) => r.map((c) => (c == null ? null : c * 6)));
+  const memo = new Map();
+  const pricesOf = (r) => { const o = []; for (let i = r.d0; i <= r.d1; i++) for (let j = r.t0; j <= r.t1; j++) if (price[i][j] != null) o.push(price[i][j]); return o; };
+  const valid = (ps) => (maxSku == null || ps.length <= maxSku) && (maxRatio == null || Math.max(...ps) <= maxRatio * Math.min(...ps));
+  const solve = (r) => {
+    const k = r.d0 + ',' + r.d1 + ',' + r.t0 + ',' + r.t1;
+    if (memo.has(k)) return memo.get(k);
+    const ps = pricesOf(r);
+    let best;
+    if (!ps.length) best = { cost: 0, rects: [] };
+    else if (valid(ps)) best = { cost: 1e6 + 500 / ps.length, rects: [r] };
+    else {
+      best = { cost: Infinity, rects: [] };
+      for (let c = r.t0; c < r.t1; c++) { const a = solve({ ...r, t1: c }), b = solve({ ...r, t0: c + 1 }); if (a.cost + b.cost < best.cost) best = { cost: a.cost + b.cost, rects: [...a.rects, ...b.rects] }; }
+      for (let c = r.d0; c < r.d1; c++) { const a = solve({ ...r, d1: c }), b = solve({ ...r, d0: c + 1 }); const cost = a.cost + b.cost + 1000; if (cost < best.cost) best = { cost, rects: [...a.rects, ...b.rects] }; }
+    }
+    memo.set(k, best);
+    return best;
+  };
+  const rects = solve({ d0: 0, d1: D - 1, t0: 0, t1: T - 1 }).rects.sort((a, b) => a.d0 - b.d0 || a.t0 - b.t0);
+  return rects.map((r) => { const ps = pricesOf(r); return { ...r, n: ps.length, min: Math.min(...ps), max: Math.max(...ps) }; });
+}
+
+function title(g, r) {
+  const labels = g.data.slice(r.d0, r.d1 + 1), days = g.days.slice(r.t0, r.t1 + 1);
+  const f = labels[0], l = labels[labels.length - 1];
+  let data;
+  if (g.type === 'DAILY_PACK') {
+    const s = (x) => x.replace('/Day', '');
+    data = 'Day Pass ' + (f === l ? f : l === 'Unlimited' ? s(f) + '/Day–Unlimited' : s(f).replace('GB', '') + '–' + s(l) + '/Day');
+  } else data = 'Data Plan ' + (f === l ? f : f.replace('GB', '') + '–' + l);
+  const dp = days.length === 1 ? (days[0] === 1 ? '1 Day' : days[0] + ' Days') : days[0] + '–' + days[days.length - 1] + ' Days';
+  return g.name + ' eSIM ' + data + ', ' + dp;
+}
+
+function seg(id, items, key) {
+  const box = $(id);
+  box.insertAdjacentHTML('beforeend', items.map(([v, l]) => `<button type="button" data-v="${v}">${l}</button>`).join(''));
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    st[key] = b.dataset.v; st.focus = null;
+    if (key === 'chan' && st.chan !== 'CUSTOM') { const r = RULES[st.chan]; st.sku = r.sku; st.ratio = r.ratio; }
+    render();
+  });
+}
+
+function render() {
+  for (const [id, key] of [['dest', 'dest'], ['type', 'type'], ['chan', 'chan']]) $(id).querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === st[key]));
+  $('sku').value = st.sku ?? SKU_NONE; $('ratio').value = st.ratio ?? RATIO_NONE;
+  $('skuv').textContent = st.sku == null ? 'no limit' : st.sku;
+  $('ratiov').textContent = st.ratio == null ? 'no limit' : st.ratio + '×';
+
+  const g = G.find((x) => x.dest === st.dest && x.type === st.type);
+  const L = plan(g, st.sku, st.ratio);
+  const owner = g.data.map(() => g.days.map(() => -1));
+  L.forEach((r, k) => { for (let i = r.d0; i <= r.d1; i++) for (let j = r.t0; j <= r.t1; j++) owner[i][j] = k; });
+
+  const T = g.days.length, D = g.data.length;
+  const odd = (i, j) => { const p = g.cents[i][j]; for (let jj = j + 1; jj < T; jj++) if (g.cents[i][jj] < p) return true; for (let ii = i + 1; ii < D; ii++) if (g.cents[ii][j] < p) return true; return false; };
+  let anyOdd = false;
+  const grid = $('grid');
+  grid.style.gridTemplateColumns = `auto repeat(${T}, minmax(58px, auto))`;
+  let h = '<div></div>' + g.days.map((d) => `<div class="h">${d}d</div>`).join('');
+  g.data.forEach((lab, i) => {
+    h += `<div class="rl">${lab}</div>`;
+    g.days.forEach((d, j) => {
+      const k = owner[i][j], hue = HUES[k % HUES.length];
+      const bt = i === 0 || owner[i - 1][j] !== k ? 2 : 0, bl = j === 0 || owner[i][j - 1] !== k ? 2 : 0, br = j === T - 1 ? 2 : 0, bb = i === D - 1 ? 2 : 0;
+      const o = odd(i, j); if (o) anyOdd = true;
+      const dim = st.focus != null && st.focus !== k ? ' dim' : '';
+      h += `<div class="cell${o ? ' odd' : ''}${dim}" title="${lab}, ${d} days: RM ${myr(g.cents[i][j] * 6)}" style="background:hsl(${hue} 70% 46% / .24);border-width:${bt}px ${br}px ${bb}px ${bl}px">${myr(g.cents[i][j] * 6)}</div>`;
+    });
+  });
+  grid.innerHTML = h;
+  grid.setAttribute('aria-label', `${g.name} ${st.type === 'DAILY_PACK' ? 'day passes' : 'data plans'}: ${D} data options by ${T} day options, cut into ${L.length} listings`);
+
+  const maxN = Math.max(...L.map((r) => r.n)), maxR = Math.max(...L.map((r) => r.max / r.min));
+  $('sum').textContent = `${L.length} listing${L.length > 1 ? 's' : ''} · largest ${maxN} variations · widest range ${maxR.toFixed(2)}×`;
+  $('gnote').textContent = (anyOdd ? 'Red dot: a dominated price — more days or more data elsewhere in the row or column costs less. ' : '') + 'Prices are cost × 1.5 at 4.00 MYR per USD. Tap a listing below to highlight it.';
+  $('lists').innerHTML = L.map((r, k) => {
+    const okS = st.sku == null || r.n <= st.sku, okR = st.ratio == null || r.max <= st.ratio * r.min;
+    return `<button type="button" class="li" data-k="${k}" aria-pressed="${st.focus === k}"><i style="background:hsl(${HUES[k % HUES.length]} 70% 46% / .45)"></i><span>${title(g, r)}</span><em>${r.n} SKUs · ${(r.max / r.min).toFixed(2)}× <span class="${okS && okR ? 'ok' : 'bad'}">${okS && okR ? '✓' : '✗'}</span></em><small>${g.data.slice(r.d0, r.d1 + 1).join(', ')} × ${g.days.slice(r.t0, r.t1 + 1).join(', ')} days · RM ${myr(r.min)} – ${myr(r.max)}</small></button>`;
+  }).join('');
+}
+
+seg('dest', DESTS, 'dest'); seg('type', TYPES, 'type'); seg('chan', CHANS, 'chan');
+$('sku').addEventListener('input', (e) => { const v = +e.target.value; st.sku = v >= SKU_NONE ? null : v; st.chan = 'CUSTOM'; render(); });
+$('ratio').addEventListener('input', (e) => { const v = +e.target.value; st.ratio = v >= RATIO_NONE ? null : v; st.chan = 'CUSTOM'; render(); });
+$('lists').addEventListener('click', (e) => { const b = e.target.closest('.li'); if (!b) return; const k = +b.dataset.k; st.focus = st.focus === k ? null : k; render(); });
+render();
+
+// Channel totals, computed with the same planner over all ten groups
+const total = (ch) => G.reduce((s, g) => s + plan(g, RULES[ch].sku, RULES[ch].ratio).length, 0);
+const counts = [['Shopee', total('SHOPEE'), '≤50 SKUs, ≤7×'], ['Lazada', total('LAZADA'), '≤60 SKUs'], ['Website', total('WEBSITE'), 'no limits']];
+const top = Math.max(...counts.map((c) => c[1]));
+$('chanbars').innerHTML = counts.map(([n, c, r]) => `<div class="bar"><span><b>${n}</b><br>${r}</span><div class="track"><div class="fill" style="left:0;width:${Math.max(12, (c / top) * 100)}%">${c} listings</div></div></div>`).join('');
+
+const drops = [['Keep everything (chosen)', 34, 0], ['Drop 1-day passes', 30, 20], ['Drop 25/30-day passes', 30, 56], ['HK trimmed to 15 lengths', 34, 60]];
+$('dropbars').innerHTML = drops.map(([n, c, d], i) => `<div class="bar"><span>${n}</span><div class="track"><div class="fill${i ? ' neg' : ''}" style="left:0;width:${(c / 34) * 100}%">${c} listings · ${d} dropped</div></div></div>`).join('');
+
+// Waterfall of the demo order's ledger (MYR)
+const W = [['Payment captured', 112.92], ['Gateway fee 2.5%', -2.82], ['4 eSIM costs', -75.28], ['2 buyer refunds', -55.40], ['2 provider credits', 29.60]];
+let run = 0; const max = 112.92;
+let wh = W.map(([n, v]) => { const a = run, b = run + v; run = b; const lo = Math.min(a, b), w = Math.abs(v); return `<div class="bar"><span>${n}</span><div class="track"><div class="fill${v < 0 ? ' neg' : ''}" style="left:${(lo / max) * 100}%;width:${(w / max) * 100}%">${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}</div></div></div>`; }).join('');
+wh += `<div class="bar"><span><b>Profit</b></span><div class="track"><div class="fill tot" style="left:0;width:${Math.max((run / max) * 100, 14)}%">RM ${run.toFixed(2)}</div></div></div>`;
+$('waterfall').innerHTML = wh;
+}
+</script>
+</body>
+</html>
