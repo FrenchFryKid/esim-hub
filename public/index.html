@@ -216,6 +216,11 @@ let channel = 'SHOPEE';
 
 async function viewListings() {
   const rules = { SHOPEE: 'max 50 SKUs per listing, highest price ≤ 7× lowest', LAZADA: 'max 60 SKUs per listing', WEBSITE: 'no limits' };
+  const why = {
+    SHOPEE: 'The 7× price rule decides the split: day passes are cut by trip length (e.g. 1–2, 3–5, 6–9 days), data plans into small and large data.',
+    LAZADA: 'One listing per group fits under 60 SKUs, except Hong Kong & Macau day passes (120 SKUs), which are cut into 1–15 and 16–30 days.',
+    WEBSITE: 'No limits, so each country and type is one listing.',
+  };
   $view.innerHTML = `
     <h2>Listing grouping</h2>
     <p class="lead">Each grid is one country and type: rows are data, columns are days. Every cell is a product, coloured by the listing it goes into. Click a listing to see its variations and prices.</p>
@@ -223,6 +228,14 @@ async function viewListings() {
       <div class="seg">${['SHOPEE', 'LAZADA', 'WEBSITE'].map((c) => `<a href="#listings" data-ch="${c}" class="${c === channel ? 'on' : ''}">${c[0] + c.slice(1).toLowerCase()}</a>`).join('')}</div>
       <span class="muted">${esc(rules[channel])}</span>
     </div>
+    <div class="panel"><h3 style="margin-top:0">Why it's split this way</h3>
+      <ul style="margin:0;padding-left:18px">
+        <li>Each listing is a rectangle on its grid (a range of data × a range of days), so buyers pick Data, then Days, with no gaps.</li>
+        <li>The planner tries every way to cut each grid and keeps the one with the <b>fewest listings</b> that stays within the channel's limits.</li>
+        <li>When there is a choice, it cuts by <b>days</b>, because buyers shop by trip length.</li>
+        <li>${esc(why[channel])}</li>
+        <li>No products are dropped.</li>
+      </ul></div>
     <div id="groups" class="grid2"><span class="muted">Loading…</span></div>`;
   $view.querySelectorAll('[data-ch]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); channel = a.dataset.ch; viewListings(); }));
   let listings;

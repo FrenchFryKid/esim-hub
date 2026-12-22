@@ -13,7 +13,6 @@ cp .env.example .env
 npm run setup     # migrations + seed: 3 shops, 570 products, 55 listings
 npm run dev       # API + admin UI on http://localhost:3000
 npm test          # 65 tests
-npm run listings:map   # writes LISTING-MAP.md (listing grouping)
 ```
 
 The UI's "Run demo" button needs `INTEGRATION_MODE=mock`: it plays the provider and Shopee itself. Its steps live in [`src/demo/runDemo.ts`](src/demo/runDemo.ts).
@@ -90,7 +89,7 @@ Why it is shaped this way:
 
 ## 4. Listing grouping
 
-**All listings: [`LISTING-MAP.md`](LISTING-MAP.md)** (`npm run listings:map`), or the **Listings** tab in the admin UI.
+**All listings: [`LISTING-MAP.md`](LISTING-MAP.md)**, or the **Listings** tab in the admin UI. The file is already generated; re-run `npm run listings:map` only if the catalogue or channel rules change.
 
 | Channel | Listings | Limits | Largest listing / widest price range |
 |---|---|---|---|
